@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>智能烽火台 · 功能预览样例</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-logo">烽</div>
+      <div>
+        <div class="brand-name">智能烽火台</div>
+        <div class="brand-sub">功能预览样例 · 原型</div>
+      </div>
+    </div>
+    <nav class="nav" id="nav"></nav>
+    <div class="sidebar-foot">示例数据仅用于演示，非真实业务数据</div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div>
+        <h1 id="title"></h1>
+        <p id="subtitle"></p>
+      </div>
+      <div class="doc-ref" id="docRef"></div>
+    </header>
+
+    <div class="stepper" id="stepper"></div>
+
+    <div class="content">
+      <section class="stage-wrap">
+        <div class="stage-toolbar">
+          <span class="stage-label">界面状态</span>
+          <span class="stage-state" id="stageState"></span>
+          <div class="grow"></div>
+          <button class="btn ghost" id="btnPrev">上一步</button>
+          <button class="btn primary" id="btnNext">下一步</button>
+          <button class="btn ghost" id="btnPlay">自动播放</button>
+          <button class="btn ghost" id="btnReset">重置</button>
+        </div>
+        <div class="stage" id="stage"></div>
+      </section>
+
+      <aside class="explain">
+        <div class="explain-head">
+          <span class="explain-step" id="explainStep"></span>
+          <h2 id="explainTitle"></h2>
+        </div>
+        <div class="explain-body">
+          <h3>这一步发生了什么</h3>
+          <p id="explainWhat"></p>
+          <h3>界面状态变化</h3>
+          <ul id="explainUi"></ul>
+          <h3>交互与业务逻辑</h3>
+          <ul id="explainLogic"></ul>
+          <div class="rule" id="explainRule"></div>
+        </div>
+      </aside>
+    </div>
+  </main>
+</div>
+
+<div class="toast-wrap" id="toasts"></div>
+
+<script src="core.js"></script>
+<script src="s1-task.js"></script>
+<script src="s2-risk.js"></script>
+<script src="s3-collab.js"></script>
+<script src="s4-query.js"></script>
+<script src="boot.js"></script>
+</body>
+</html>

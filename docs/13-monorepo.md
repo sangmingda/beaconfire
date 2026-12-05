@@ -80,3 +80,14 @@ personal-ai-second-brain/
 ## 13.3 工程说明
 
 本设计稿中的目录名为 `personal-ai-second-brain/`，代码仓实际名称为 `beaconfire`。落地时以仓库根目录对应上述结构，`docs/` 存放本套设计文档。
+
+## 13.4 当前仓库已有内容
+
+| 目录 | 状态 | 说明 |
+|---|---|---|
+| `docs/` | 已有 | 本套设计文档，共 17 篇 |
+| `prototype/` | 已有 | 依据设计文档制作的功能预览原型，纯静态页面，不属于正式前端工程。见 [prototype/README.md](../prototype/README.md) |
+| `database/` | 待建立 | SQL 初始文件尚未提交到仓库，清单见 [17.2](17-status.md) |
+| `backend/`、`frontend/`、`mcp-server/`、`deploy/` | 待建立 | 按阶段逐步补充，顺序见 [16 分阶段工程实施计划](16-roadmap.md) |
+
+`prototype/` 仅用于评审和沟通，正式的 Web 前端仍按 13.1 的规划放在 `frontend/` 下。
