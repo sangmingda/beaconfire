@@ -17,7 +17,7 @@
 
 ## 设计文档
 
-设计文档位于 [`docs/`](docs/README.md)，共 16 篇，按主题拆分：
+设计文档位于 [`docs/`](docs/README.md)，共 17 篇，按主题拆分：
 
 - [01 项目概述](docs/01-overview.md)：建设目标、四大核心模块、设计原则
 - [02 总体技术架构](docs/02-architecture.md)：技术栈、架构图、核心数据职责
@@ -27,14 +27,15 @@
 - [06 沉浸式 AI 协同空间](docs/06-collaboration.md)：会议纪要、Action Items、决策沉淀
 - [07 Mem0 长期记忆策略](docs/07-memory.md)：记忆分类、写入流程、元数据、治理
 - [08 Plane 项目管理集成](docs/08-plane-integration.md)：REST API、Webhook、定时同步
-- [09 PostgreSQL 数据库设计](docs/09-database.md)：Schema 划分、核心数据表、工程要求
+- [09 PostgreSQL 数据库设计](docs/09-database.md)：数据库规范、Schema 划分、核心数据表、SQL 初始文件
 - [10 API 规范](docs/10-api.md)：统一前缀、响应结构、错误结构、分组
-- [11 Linux Docker 本地部署架构](docs/11-deployment.md)：容器服务、网络、端口、持久化
-- [12 GPU 与模型资源规划](docs/12-gpu-models.md)：运行环境、模型服务、资源约束
+- [11 Linux Docker 本地部署](docs/11-deployment.md)：服务与端口规划、Compose 配置、初始化、持久化与备份
+- [12 GPU 与模型资源规划](docs/12-gpu-models.md)：目标环境基线、模型调用链、资源约束
 - [13 Monorepo 工程目录](docs/13-monorepo.md)：目录结构
 - [14 安全设计](docs/14-security.md)：安全要求清单
 - [15 测试与验收](docs/15-testing.md)：后端、前端、部署测试
 - [16 分阶段工程实施计划](docs/16-roadmap.md)：阶段划分、交付标准、最终建设目标
+- [17 当前进度与待完成事项](docs/17-status.md)：已确定事项、SQL 初始文件、下一步开发顺序
 
 ## 技术栈
 
@@ -47,7 +48,7 @@
 
 ## 当前状态
 
-设计阶段，文档版本 V1.2。下一步从 PostgreSQL 完整数据库工程开始，按实施计划分阶段落地。
+文档版本 V1.3，处于阶段 1「数据库工程」。技术选型、Schema 划分和 `database/init/` 下的 SQL 初始文件已确定（尚未在 PostgreSQL 中运行验证），下一步是完善约束、关系和索引，再生成 SQLAlchemy 2 模型与 Alembic 迁移。详见 [docs/17-status.md](docs/17-status.md)。
 
 ## 许可证
 

@@ -1,5 +1,7 @@
 # 10 API 规范
 
+对应 V1.3 原稿第 7 章「API 规范」。
+
 ## 10.1 统一前缀
 
 ```text
@@ -44,4 +46,8 @@
 /api/v1/agents
 /api/v1/integrations
 /api/v1/webhooks
-``
+```
+
+## 10.5 统一约定
+
+API 应统一分页、过滤、排序、错误码、请求追踪 ID 和权限校验约定。

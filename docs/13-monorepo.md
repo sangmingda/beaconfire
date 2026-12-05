@@ -1,15 +1,15 @@
 # 13 Monorepo 工程目录
 
+对应 V1.3 原稿第 10 章「Monorepo 工程目录」。
+
 ## 13.1 目录结构
 
 ```text
 personal-ai-second-brain/
-│
 ├── docker-compose.yml
 ├── .env.example
 ├── .gitignore
 ├── README.md
-│
 ├── frontend/
 │   ├── Dockerfile
 │   ├── package.json
@@ -23,7 +23,6 @@ personal-ai-second-brain/
 │       │   └── collaboration/
 │       ├── hooks/
 │       └── lib/
-│
 ├── backend/
 │   ├── Dockerfile
 │   ├── pyproject.toml
@@ -39,29 +38,24 @@ personal-ai-second-brain/
 │   │   ├── services/
 │   │   ├── agents/
 │   │   ├── memory/
-│   │   ├── integrations/
-│   │   │   └── plane/
+│   │   ├── integrations/plane/
 │   │   ├── risk/
 │   │   └── workers/
 │   └── tests/
-│
 ├── mcp-server/
 │   ├── Dockerfile
 │   └── app/
-│
 ├── database/
 │   ├── init/
-│   └── migrations/
-│
+│   └── README.md
 ├── deploy/
 │   ├── docker/
 │   ├── scripts/
 │   └── backup/
-│
 └── docs/
     ├── architecture.md
-    ├── database.md
     ├── api.md
+    ├── database.md
     └── deployment.md
 ```
 
@@ -75,13 +69,13 @@ personal-ai-second-brain/
 | `frontend/src/features/collaboration/` | [06 协同空间](06-collaboration.md) |
 | `backend/app/memory/` | [07 记忆策略](07-memory.md) |
 | `backend/app/integrations/plane/` | [08 Plane 集成](08-plane-integration.md) |
-| `backend/app/models/`、`alembic/`、`database/` | [09 数据库设计](09-database.md) |
+| `backend/app/models/`、`backend/app/repositories/`、`alembic/`、`database/` | [09 数据库设计](09-database.md) |
 | `backend/app/api/` | [10 API 规范](10-api.md) |
 | `docker-compose.yml`、`deploy/` | [11 部署架构](11-deployment.md) |
+| `backend/app/workers/` | [08 Plane 集成](08-plane-integration.md)、[12 模型资源](12-gpu-models.md) |
 | `mcp-server/` | [02 架构](02-architecture.md) |
 | `backend/app/risk/` | [05 风险引擎](05-risk-engine.md) |
 | `backend/app/agents/` | [04 任务引擎](04-task-engine.md)、[06 协同空间](06-collaboration.md) |
-| `backend/app/workers/` | [08 Plane 集成](08-plane-integration.md)、[12 模型资源](12-gpu-models.md) |
 
 ## 13.3 工程说明
 

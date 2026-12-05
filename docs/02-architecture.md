@@ -1,28 +1,30 @@
 # 02 总体技术架构
 
+对应 V1.3 原稿第 2 章「总体技术架构」。
+
 ## 2.1 技术栈
 
-| 层级 | 技术 | 主要职责 |
+| 层级 | 技术 | 职责 |
 |---|---|---|
 | Web 前端 | Next.js、React、TypeScript | 管理平台 |
 | UI | Tailwind CSS | 页面样式 |
 | 后端 | FastAPI、Pydantic v2 | REST API |
 | ORM | SQLAlchemy 2 | 数据访问 |
-| 数据库迁移 | Alembic | Schema 管理 |
-| Agent | LangGraph | AI 工作流 |
-| 长期记忆 | Mem0 | 用户、项目和经验记忆 |
-| 知识图谱 | Cognee | 实体和关系 |
-| 向量数据库 | Qdrant | 向量检索 |
-| 业务数据库 | PostgreSQL | 业务事实数据 |
-| 缓存 | Redis | 缓存和队列 |
-| 异步任务 | Celery | 后台任务 |
-| 文档解析 | Docling | PDF、Office 等文档导入 |
-| 本地模型 | Ollama | 本地模型运行 |
-| 模型网关 | LiteLLM | 本地及云端模型统一接入 |
+| 数据库迁移 | Alembic | Schema 版本管理 |
+| Agent | LangGraph | AI 工作流编排 |
+| 长期记忆 | Mem0 | 用户、项目、决策和经验记忆 |
+| 知识图谱 | Cognee | 知识实体与关系 |
+| 向量数据库 | Qdrant | 向量索引与检索 |
+| 业务数据库 | PostgreSQL 16 | 平台业务事实数据 |
+| 缓存/队列 | Redis | 缓存和异步任务队列 |
+| 后台任务 | Celery | 文档解析、同步和计算任务 |
+| 文档解析 | Docling | PDF、Office 等文档解析 |
+| 本地模型 | Ollama | 本地模型推理 |
+| 模型网关 | LiteLLM | 统一接入本地和云端模型 |
 | 项目管理 | Plane | 项目、任务和状态事实来源 |
-| 对象存储 | MinIO | 文件和文档存储 |
-| 协议 | MCP Server | 向 AI Coding 工具提供能力 |
-| 测试 | pytest、Playwright、Locust | 后端、前端和压力测试 |
+| 对象存储 | MinIO | 原始文件和文档对象 |
+| AI 工具协议 | MCP Server | 向 Claude Code、Codex、OpenCode 等提供工具能力 |
+| 测试 | pytest、Playwright、Locust | 后端、前端和负载测试 |
 | 部署 | Docker Compose | Linux 容器编排 |
 
 ## 2.2 架构图
@@ -31,7 +33,7 @@
 flowchart TB
     User[用户浏览器]
 
-    subgraph Web["Web 管理平台"]
+    subgraph Web["Next.js Web 管理平台"]
         Dashboard[智能烽火台]
         Task[AI 任务流转]
         Risk[风险预警]
@@ -41,9 +43,10 @@ flowchart TB
     subgraph Backend["FastAPI Backend"]
         API[REST API]
         Agent[LangGraph Agent]
-        Memory[Memory Adapter]
-        Plane[Plane Connector]
+        MemoryAdapter[Memory Adapter]
+        PlaneConnector[Plane Connector]
         RiskEngine[Risk Engine]
+        Worker[Celery Workers]
     end
 
     subgraph Data["数据服务"]
@@ -51,11 +54,11 @@ flowchart TB
         Redis[(Redis)]
         Qdrant[(Qdrant)]
         MinIO[(MinIO)]
-        Cognee[Cognee]
         Mem0[Mem0]
+        Cognee[Cognee]
     end
 
-    subgraph AI["模型服务"]
+    subgraph Models["模型服务"]
         LiteLLM[LiteLLM]
         Ollama[Ollama]
         Cloud[Cloud LLM]
@@ -65,33 +68,36 @@ flowchart TB
     Web --> API
     API --> Agent
     API --> RiskEngine
-    Agent --> Memory
-    Agent --> Plane
-    Memory --> Mem0
-    Memory --> Cognee
-    Mem0 --> Qdrant
-    Cognee --> Qdrant
     API --> PG
     API --> Redis
     API --> MinIO
+    Agent --> MemoryAdapter
+    Agent --> PlaneConnector
+    MemoryAdapter --> Mem0
+    MemoryAdapter --> Cognee
+    Mem0 --> Qdrant
+    Cognee --> Qdrant
+    Worker --> Redis
+    Worker --> PG
+    Worker --> PlaneConnector
     Agent --> LiteLLM
     LiteLLM --> Ollama
     LiteLLM --> Cloud
 ```
 
-## 2.3 核心数据职责
+## 2.3 数据职责边界
 
-| 组件 | 数据职责 | 设计约束 |
+| 组件 | 事实职责 | 边界 |
 |---|---|---|
-| PostgreSQL | 本平台业务数据 | 业务事实来源 |
-| Plane | 项目、任务、状态、负责人 | 项目管理事实来源 |
+| PostgreSQL | 本平台业务数据 | 平台业务事实来源 |
+| Plane | 项目、任务、状态、负责人、截止日期 | 项目管理事实来源 |
 | Mem0 | 长期语义记忆 | 不作为任务数据库 |
 | Qdrant | 向量索引 | 不作为业务数据唯一来源 |
-| Cognee | 知识实体和关系 | 负责知识关联 |
-| Redis | 缓存和任务队列 | 不作为长期存储 |
-| MinIO | 原始文档和文件 | 保存文件对象 |
+| Cognee | 知识实体与关系 | 负责知识关联，不替代业务数据库 |
+| Redis | 缓存和任务队列 | 不承担长期持久化 |
+| MinIO | 原始文档和文件 | 保存对象，不取代元数据管理 |
 
-Mem0 与 Cognee 通过 Adapter 隔离职责，避免重复写入和双重事实来源。
+Mem0 与 Cognee 通过 Adapter 隔离职责，避免重复写入和双重事实源。Agent 执行 Checkpoint 与长期记忆必须分开管理。
 
 ## 2.4 模块依赖关系
 
@@ -102,6 +108,7 @@ Mem0 与 Cognee 通过 Adapter 隔离职责，避免重复写入和双重事实�
 | LangGraph Agent | LiteLLM | 统一调用本地或云端模型 |
 | Risk Engine | PostgreSQL | 保存风险快照和预警 |
 | Risk Engine | Plane Connector | 获取项目和任务数据（定时触发） |
+| Celery Worker | Redis、PostgreSQL、Plane Connector | 消费异步任务，见 [08 Plane 集成](08-plane-integration.md) |
 | Webhook API | Redis → Worker | 异步消费 Plane 事件 |
 
 ## 2.5 外部 AI 工具集成

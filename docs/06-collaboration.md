@@ -1,21 +1,22 @@
 # 06 沉浸式 AI 协同空间
 
+对应 V1.3 原稿第 3.4 节「沉浸式 AI 协同空间」。
+
 ## 6.1 功能目标
 
 让 AI 成为项目讨论和会议中的协作助手。
 
 ## 6.2 核心功能
 
-- AI 对话
-- 项目上下文注入
+- AI 对话和项目上下文注入
 - 会议纪要生成
 - Action Items 提取
-- 决策记录
-- 任务同步 Plane
+- 决策记录和追踪
+- 用户确认后同步 Plane 任务
 - 历史讨论检索
-- 决策长期记忆沉淀
+- 重要决策沉淀为长期记忆
 
-## 6.3 会议纪要处理流程
+## 6.3 会议处理流程
 
 ```mermaid
 sequenceDiagram
@@ -52,6 +53,7 @@ sequenceDiagram
 |---|---|
 | 会议 | `collab.meetings` |
 | Action Items | `collab.action_items` |
+| 决策 | `collab.decisions` |
 | 会议原始记录文件 | MinIO |
 | 决策记忆 | Mem0（经 Memory Adapter） |
 

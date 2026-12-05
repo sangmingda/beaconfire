@@ -1,7 +1,7 @@
 # Personal AI Second Brain — 智能烽火台 设计文档
 
 - **项目名称**：Personal AI Second Brain（智能烽火台）
-- **文档版本**：V1.2
+- **文档版本**：V1.3
 - **部署方式**：Linux Docker 容器，本地部署
 - **系统形态**：Web 管理平台 + AI Agent + 记忆引擎 + 项目协同系统
 - **核心目标**：构建个人及团队的 AI 工作记忆、任务管理、风险预警和协同平台
@@ -18,21 +18,22 @@
 | 06 | [沉浸式 AI 协同空间](06-collaboration.md) | 会议纪要、Action Items、决策沉淀 |
 | 07 | [Mem0 长期记忆策略](07-memory.md) | 记忆分类、写入流程、元数据、治理 |
 | 08 | [Plane 项目管理集成](08-plane-integration.md) | REST API、Webhook、定时同步 |
-| 09 | [PostgreSQL 数据库设计](09-database.md) | Schema 划分、核心数据表、工程要求 |
+| 09 | [PostgreSQL 数据库设计](09-database.md) | 数据库规范、Schema 划分、核心数据表、SQL 初始文件、一致性要求 |
 | 10 | [API 规范](10-api.md) | 统一前缀、响应结构、错误结构、分组 |
-| 11 | [Linux Docker 本地部署架构](11-deployment.md) | 容器服务、网络、端口、持久化 |
-| 12 | [GPU 与模型资源规划](12-gpu-models.md) | 运行环境、模型服务、资源约束 |
-| 13 | [Monorepo 工程目录](13-monorepo.md) | 目录结构 |
+| 11 | [Linux Docker 本地部署](11-deployment.md) | 服务与端口规划、Compose 配置、初始化、持久化与备份 |
+| 12 | [GPU 与模型资源规划](12-gpu-models.md) | 目标环境基线、模型调用链、资源约束 |
+| 13 | [Monorepo 工程目录](13-monorepo.md) | 目录结构、目录与文档对应关系 |
 | 14 | [安全设计](14-security.md) | 安全要求清单 |
-| 15 | [测试与验收](15-testing.md) | 后端、前端、部署测试 |
+| 15 | [测试与验收](15-testing.md) | 后端、前端、部署、负载测试 |
 | 16 | [分阶段工程实施计划](16-roadmap.md) | 阶段划分、交付标准、最终建设目标 |
+| 17 | [当前进度与待完成事项](17-status.md) | 已确定事项、SQL 初始文件、下一步开发顺序 |
 
 ## 阅读建议
 
 - 了解项目定位：先读 01，再读 16 的最终建设目标。
 - 了解技术选型与数据边界：读 02 和 09。
-- 开始编码：按 16 的阶段顺序推进，第一步从 PostgreSQL 完整数据库工程开始。
+- 开始编码：先看 17 的当前进度和下一步开发顺序，再按 16 的阶段顺序推进，第一步是完善 PostgreSQL 数据库工程。
 
 ## 下一步
 
-从 PostgreSQL 完整数据库工程开始，按 [Monorepo 文件路径](13-monorepo.md) 逐个生成可运行项目代码。
+在已提供的 SQL 初始文件基础上，完善 PostgreSQL 数据库工程（约束、关系、索引），再按 [Monorepo 文件路径](13-monorepo.md) 生成 SQLAlchemy 2 模型、Alembic 迁移和 Repository 等可运行项目代码。详见 [17 当前进度与待完成事项](17-status.md)。
