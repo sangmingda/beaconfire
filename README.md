@@ -1,26 +1,54 @@
 # beaconfire
 
-> 一个正在起步的项目。
+> Personal AI Second Brain（智能烽火台）—— 具备长期记忆、项目感知、任务执行、风险预测和协同能力的个人 AI 工作操作系统。
 
 ## 简介
 
-`beaconfire` 目前还是一个空仓库，用于承载后续的开发内容。
+`beaconfire` 将分散在技术文档、Git 仓库、AI 对话、邮件、会议纪要和项目管理系统中的工作信息进行统一采集、理解、关联和沉淀。
 
-## 目录结构
+系统由四大核心模块组成：
 
-```
-beaconfire/
-├── README.md
-└── .gitignore
-```
+| 模块 | 核心职责 |
+|---|---|
+| 智能烽火台 | 全局工作状态：项目看板、统计图表、里程碑、自然语言查询 |
+| AI 任务流转引擎 | 自然语言创建和拆解任务，评估优先级与工期 |
+| 风险预警机制 | 延期、阻塞、依赖、资源等风险预测 |
+| 沉浸式 AI 协同空间 | 会议纪要、Action Items、决策沉淀 |
 
-## 开始使用
+## 设计文档
 
-```bash
-git clone https://github.com/sangmingda/beaconfire.git
-cd beaconfire
-```
+设计文档位于 [`docs/`](docs/README.md)，共 16 篇，按主题拆分：
+
+- [01 项目概述](docs/01-overview.md)：建设目标、四大核心模块、设计原则
+- [02 总体技术架构](docs/02-architecture.md)：技术栈、架构图、核心数据职责
+- [03 智能烽火台 Dashboard](docs/03-dashboard.md)：全局工作状态视图、自然语言查询
+- [04 AI 任务流转引擎](docs/04-task-engine.md)：任务创建流程、优先级评估、工期预测
+- [05 风险预警机制](docs/05-risk-engine.md)：风险类型、综合评分、预警处理流程
+- [06 沉浸式 AI 协同空间](docs/06-collaboration.md)：会议纪要、Action Items、决策沉淀
+- [07 Mem0 长期记忆策略](docs/07-memory.md)：记忆分类、写入流程、元数据、治理
+- [08 Plane 项目管理集成](docs/08-plane-integration.md)：REST API、Webhook、定时同步
+- [09 PostgreSQL 数据库设计](docs/09-database.md)：Schema 划分、核心数据表、工程要求
+- [10 API 规范](docs/10-api.md)：统一前缀、响应结构、错误结构、分组
+- [11 Linux Docker 本地部署架构](docs/11-deployment.md)：容器服务、网络、端口、持久化
+- [12 GPU 与模型资源规划](docs/12-gpu-models.md)：运行环境、模型服务、资源约束
+- [13 Monorepo 工程目录](docs/13-monorepo.md)：目录结构
+- [14 安全设计](docs/14-security.md)：安全要求清单
+- [15 测试与验收](docs/15-testing.md)：后端、前端、部署测试
+- [16 分阶段工程实施计划](docs/16-roadmap.md)：阶段划分、交付标准、最终建设目标
+
+## 技术栈
+
+- 前端：Next.js、React、TypeScript、Tailwind CSS
+- 后端：FastAPI、Pydantic v2、SQLAlchemy 2、Alembic
+- AI：LangGraph、Mem0、Cognee、LiteLLM、Ollama
+- 数据：PostgreSQL、Redis、Qdrant、MinIO
+- 集成：Plane（项目管理）、MCP Server（对接 Claude Code、Codex、OpenCode）
+- 部署：Docker Compose（Linux 本地部署）
+
+## 当前状态
+
+设计阶段，文档版本 V1.2。下一步从 PostgreSQL 完整数据库工程开始，按实施计划分阶段落地。
 
 ## 许可证
 
-尚未选择。如需开源，建议补充 `LICENSE` 文件（MIT / Apache-2.0 等都是常见选择）。
+尚未选择。如需开源，建议补充 LICENSE 文件（MIT、Apache-2.0 等都是常见选择）。
