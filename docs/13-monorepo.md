@@ -85,7 +85,7 @@ personal-ai-second-brain/
 
 | 目录 | 状态 | 说明 |
 |---|---|---|
-| `docs/` | 已有 | 本套设计文档，共 17 篇 |
+| `docs/` | 已有 | 本套设计文档，共 27 篇 |
 | `prototype/` | 已有 | 依据设计文档制作的功能预览原型，纯静态页面，不属于正式前端工程。见 [prototype/README.md](../prototype/README.md) |
 | `database/` | 待建立 | SQL 初始文件尚未提交到仓库，清单见 [17.2](17-status.md) |
 | `backend/`、`frontend/`、`mcp-server/`、`deploy/` | 待建立 | 按阶段逐步补充，顺序见 [16 分阶段工程实施计划](16-roadmap.md) |

@@ -22,21 +22,21 @@
 
 ## 16.3 各阶段对应的设计文档
 
-| 阶段 | 主要设计文档 |
-|---|---|
-| 1 数据库工程 | [09 数据库设计](09-database.md) |
-| 2 后端基础工程 | [02 架构](02-architecture.md)、[10 API 规范](10-api.md)、[14 安全设计](14-security.md) |
-| 3 记忆引擎 | [07 记忆策略](07-memory.md) |
-| 4 Plane 集成 | [08 Plane 集成](08-plane-integration.md) |
-| 5 AI 任务引擎 | [04 任务引擎](04-task-engine.md) |
-| 6 风险引擎 | [05 风险引擎](05-risk-engine.md) |
-| 7 AI 协同空间 | [06 协同空间](06-collaboration.md) |
-| 8 Web 前端 | [03 Dashboard](03-dashboard.md)、[04 任务引擎](04-task-engine.md)、[05 风险引擎](05-risk-engine.md)、[06 协同空间](06-collaboration.md) |
-| 9 部署与测试 | [11 部署架构](11-deployment.md)、[12 模型调用与资源规划](12-model-resources.md)、[15 测试与验收](15-testing.md) |
+| 阶段 | 主要设计文档 | 详细设计（V1.5） |
+|---|---|---|
+| 1 数据库工程 | [09 数据库设计](09-database.md) | [19 核心域与数据访问](19-core-data.md) |
+| 2 后端基础工程 | [02 架构](02-architecture.md)、[10 API 规范](10-api.md)、[14 安全设计](14-security.md) | [18 详细设计总纲](18-detailed-design.md)、[19](19-core-data.md) |
+| 3 记忆引擎 | [07 记忆策略](07-memory.md) | [24 长期记忆与 Plane 集成](24-memory-plane-design.md) |
+| 4 Plane 集成 | [08 Plane 集成](08-plane-integration.md) | [24 长期记忆与 Plane 集成](24-memory-plane-design.md) |
+| 5 AI 任务引擎 | [04 任务引擎](04-task-engine.md) | [21 任务流转引擎](21-task-engine-design.md)、[25 模型网关](25-agent-llm-design.md) |
+| 6 风险引擎 | [05 风险引擎](05-risk-engine.md) | [22 风险预警机制](22-risk-engine-design.md) |
+| 7 AI 协同空间 | [06 协同空间](06-collaboration.md) | [23 协同空间](23-collaboration-design.md) |
+| 8 Web 前端 | [03 Dashboard](03-dashboard.md)、[04 任务引擎](04-task-engine.md)、[05 风险引擎](05-risk-engine.md)、[06 协同空间](06-collaboration.md) | [20 Dashboard](20-dashboard-design.md)、[26 前端工程](26-frontend-design.md) |
+| 9 部署与测试 | [11 部署架构](11-deployment.md)、[12 模型调用与资源规划](12-model-resources.md)、[15 测试与验收](15-testing.md) | [27 Alpha 测试与测试框架](27-alpha-testing.md) |
 
 ## 16.4 当前所处阶段
 
-阶段 1 数据库工程已进行到 SQL 初始结构基线，尚待完善。当前进度和下一步开发顺序见 [17 当前进度与待完成事项](17-status.md)。
+文档基线为 **V1.5**：01—17 是产品与架构设计，18—27 是可落地的详细设计与测试设计。工程上处于阶段 1 数据库工程，SQL 初始结构仍待按 [19](19-core-data.md) 完善。当前进度和下一步开发顺序见 [17 当前进度与待完成事项](17-status.md)。
 
 ## 16.5 最终建设目标
 

@@ -31,8 +31,8 @@
 
 ## 4. 当前基线
 
-- 文档版本 **V1.4**，`docs/` 下共 17 篇设计文档，索引见 [docs/README.md](docs/README.md)。
-- 当前阶段：阶段 1「数据库工程」，下一步是完善 PostgreSQL DDL（约束、关系、索引），再生成 SQLAlchemy 2 模型与 Alembic 迁移，详见 [docs/17-status.md](docs/17-status.md)。
+- 文档版本 **V1.5**，`docs/` 下共 27 篇设计文档，索引见 [docs/README.md](docs/README.md)。01—17 是产品与架构设计，18—27 是可落地的详细设计与测试设计（总纲为 [docs/18](docs/18-detailed-design.md)，验收口径为 [docs/27](docs/27-alpha-testing.md)）。
+- 当前阶段：阶段 1「数据库工程」，下一步是按 [docs/19](docs/19-core-data.md) 完善 PostgreSQL DDL（约束、关系、索引），再生成 SQLAlchemy 2 模型与 Alembic 迁移，详见 [docs/17-status.md](docs/17-status.md)。
 - 技术栈：Next.js / React / TypeScript / Tailwind（前端），FastAPI / Pydantic v2 / SQLAlchemy 2 / Alembic（后端），LangGraph / Mem0 / Cognee / LiteLLM（AI，全部远端调用），PostgreSQL / Redis / Qdrant / MinIO（数据），Docker Compose（Linux 本地部署，纯 CPU，无 GPU）。
 
 ## 5. 功能预览原型的运行与检查

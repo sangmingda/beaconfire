@@ -23,6 +23,13 @@
 - 原型用于评审和沟通，不代表最终视觉设计，正式前端工程尚未开始。
 - 使用说明见 [prototype/README.md](../prototype/README.md)。
 
+## 17.1.2 已提供的详细设计与测试设计（V1.5）
+
+- [18 详细设计总纲](18-detailed-design.md)：模块清单 M00—M11、分层与依赖规则、API 包络与错误码段位、数据结构精度约定、`APP_MODE=demo` 降级矩阵、测试编号规则、并行开发的文件所有权。
+- [19](19-core-data.md)—[26](26-frontend-design.md)：八个模块的详细设计（数据结构、函数接口、算法规则、状态机、配置、错误码、单元测试用例）。
+- [27 跨模块 Alpha 测试与测试框架](27-alpha-testing.md)：测试分层与目录、夹具与工厂、13 条 Alpha 场景、4 条 E2E 流程、性能基线与验收判定。
+- 这 10 篇是 V1.5 的完整实现依据；01—17 仍是产品与架构的事实来源，冲突时按 [18 §18.13](18-detailed-design.md) 的裁决规则处理。
+
 ## 17.2 已提供的数据库 SQL 初始文件
 
 此前对话已逐个给出以下文件的 SQL 内容：
@@ -46,10 +53,10 @@ database/README.md
 
 ## 17.3 下一步开发顺序
 
-1. 完善 PostgreSQL DDL，补齐约束、关系和索引。
-2. 生成 SQLAlchemy 2 ORM 模型。
+1. 按 [19 §19.2](19-core-data.md) 的列级定义完善 PostgreSQL DDL，补齐约束、关系和索引；表数以 [09 §9.3](09-database.md) 的枚举为准。
+2. 生成 SQLAlchemy 2 ORM 模型（含 `schema_translate_map` 双方言适配）。
 3. 生成 Alembic 初始迁移。
-4. 编写数据库连接、Session 和 Repository。
-5. 增加数据库集成测试。
+4. 编写数据库连接、Session、UnitOfWork 与 Repository。
+5. 按 [27 §27.2](27-alpha-testing.md) 搭起 `backend/tests/` 分层骨架与夹具。
 6. 将数据库服务整合进完整 Docker Compose。
-7. 再进入 FastAPI 认证和 Workspace 基础工程。
+7. 再进入 FastAPI 认证和 Workspace 基础工程，随后按 [27 §27.9.3](27-alpha-testing.md) 的联调顺序推进 M03—M10。

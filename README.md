@@ -17,7 +17,7 @@
 
 ## 设计文档
 
-设计文档位于 [`docs/`](docs/README.md)，共 17 篇，按主题拆分：
+设计文档位于 [`docs/`](docs/README.md)，共 27 篇，按主题拆分：
 
 - [01 项目概述](docs/01-overview.md)：建设目标、四大核心模块、设计原则
 - [02 总体技术架构](docs/02-architecture.md)：技术栈、架构图、核心数据职责
@@ -36,6 +36,16 @@
 - [15 测试与验收](docs/15-testing.md)：后端、前端、部署测试
 - [16 分阶段工程实施计划](docs/16-roadmap.md)：阶段划分、交付标准、最终建设目标
 - [17 当前进度与待完成事项](docs/17-status.md)：已确定事项、SQL 初始文件、下一步开发顺序
+- [18 详细设计总纲与统一契约](docs/18-detailed-design.md)：模块清单、分层规则、API 包络与错误码、数据结构约定、demo 模式、测试编号
+- [19 核心域与数据访问](docs/19-core-data.md)：18 张表列级定义、SQLAlchemy 2 模型、Repository、Workspace 隔离
+- [20 智能烽火台 Dashboard](docs/20-dashboard-design.md)：统计口径、风险榜、里程碑、自然语言查询
+- [21 AI 任务流转引擎](docs/21-task-engine-design.md)：草案结构、优先级与工期、依赖与负责人、Plane 落库
+- [22 风险预警机制](docs/22-risk-engine-design.md)：六项子分、权重与阈值、快照去重、状态机
+- [23 沉浸式 AI 协同空间](docs/23-collaboration-design.md)：会议纪要、Action Items、决策、确认同步
+- [24 长期记忆与 Plane 集成](docs/24-memory-plane-design.md)：记忆三表与检索、去重冲突、Webhook 验签与对账
+- [25 模型网关与 Agent 编排](docs/25-agent-llm-design.md)：用途注册表、超时重试、规则兜底、日志脱敏
+- [26 Web 前端工程](docs/26-frontend-design.md)：路由与组件、API 客户端、状态与降级、样式令牌
+- [27 跨模块 Alpha 测试与测试框架](docs/27-alpha-testing.md)：测试分层、夹具工厂、Alpha 场景矩阵、E2E、性能与验收判定
 
 ## 功能预览原型
 
@@ -68,7 +78,7 @@ python -m http.server 8765 --bind 127.0.0.1
 
 ## 当前状态
 
-文档版本 V1.4，处于阶段 1「数据库工程」。模型策略已确定为纯 CPU 运行、全部调用远端模型。技术选型、Schema 划分和 `database/init/` 下的 SQL 初始文件已确定（尚未在 PostgreSQL 中运行验证），下一步是完善约束、关系和索引，再生成 SQLAlchemy 2 模型与 Alembic 迁移。详见 [docs/17-status.md](docs/17-status.md)。
+文档版本 V1.5，处于阶段 1「数据库工程」。模型策略为纯 CPU 运行、全部调用远端模型。V1.5 补齐了 18—27 共 10 篇详细设计与测试设计：统一契约、18 张表的列级定义、四个核心模块的模块设计与跨模块 Alpha 测试框架。下一步是按 [docs/19](docs/19-core-data.md) 落地 `database/init/` 的 DDL（约束、关系、索引），再生成 SQLAlchemy 2 模型与 Alembic 迁移。详见 [docs/17-status.md](docs/17-status.md)。
 
 ## 维护规则
 

@@ -54,6 +54,8 @@ agent.agent_tool_calls
 audit.audit_logs
 ```
 
+以上共 18 张表。每张表的列级定义、约束、索引和删除策略以 [19 核心域与数据访问](19-core-data.md) 为准，本篇只确定 Schema 划分与表清单。
+
 ## 9.4 当前 SQL 初始文件
 
 当前已整理的数据库初始化 SQL 文件清单：
