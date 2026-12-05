@@ -1,8 +1,9 @@
 # Personal AI Second Brain — 智能烽火台 设计文档
 
 - **项目名称**：Personal AI Second Brain（智能烽火台）
-- **文档版本**：V1.3
+- **文档版本**：V1.4
 - **部署方式**：Linux Docker 容器，本地部署
+- **模型策略**：不使用 GPU，不部署本地模型，全部通过 LiteLLM 调用远端模型 API
 - **系统形态**：Web 管理平台 + AI Agent + 记忆引擎 + 项目协同系统
 - **核心目标**：构建个人及团队的 AI 工作记忆、任务管理、风险预警和协同平台
 
@@ -21,7 +22,7 @@
 | 09 | [PostgreSQL 数据库设计](09-database.md) | 数据库规范、Schema 划分、核心数据表、SQL 初始文件、一致性要求 |
 | 10 | [API 规范](10-api.md) | 统一前缀、响应结构、错误结构、分组 |
 | 11 | [Linux Docker 本地部署](11-deployment.md) | 服务与端口规划、Compose 配置、初始化、持久化与备份 |
-| 12 | [GPU 与模型资源规划](12-gpu-models.md) | 目标环境基线、模型调用链、资源约束 |
+| 12 | [模型调用与资源规划](12-model-resources.md) | 运行环境基线、模型调用链、选型要求、资源约束、降级处理 |
 | 13 | [Monorepo 工程目录](13-monorepo.md) | 目录结构、目录与文档对应关系 |
 | 14 | [安全设计](14-security.md) | 安全要求清单 |
 | 15 | [测试与验收](15-testing.md) | 后端、前端、部署、负载测试 |

@@ -11,8 +11,9 @@
 - Linux
 - Docker Engine
 - Docker Compose Plugin
-- NVIDIA Container Toolkit（需要 GPU 时）
 - 浏览器
+
+不要求 GPU、NVIDIA 驱动或 NVIDIA Container Toolkit。宿主机需要能访问远端模型 API（HTTPS 出站）。
 
 ## 11.2 服务与端口规划
 
@@ -24,7 +25,7 @@
 | PostgreSQL | 5432 | 默认不需要 | Docker 内部 |
 | Redis | 6379 | 默认不需要 | Docker 内部 |
 | Qdrant | 6333 | 可选 | 本机或内部 |
-| Ollama | 11434 | 可选 | 本机或内部 |
+| LiteLLM | 4000 | 可选 | Docker 内部 |
 | MinIO API | 9000 | 可选 | 本机或内部 |
 | MinIO Console | 9001 | 可选 | 本机 |
 | Plane | 按官方部署入口 | 建议由统一入口访问 | 本机 |
@@ -41,7 +42,7 @@
 postgres:5432
 redis:6379
 qdrant:6333
-ollama:11434
+litellm:4000
 minio:9000
 ```
 
@@ -49,7 +50,7 @@ minio:9000
 
 ## 11.4 Compose 核心配置示例
 
-以下是端口、依赖和持久化的核心示意，完整工程还需加入健康检查、环境变量、GPU 配置、Worker、MCP、Plane 官方部署组件及安全设置。
+以下是端口、依赖和持久化的核心示意，完整工程还需加入健康检查、环境变量、Worker、MCP、Plane 官方部署组件及安全设置。所有服务均不声明 GPU，不包含本地模型服务。
 
 ```yaml
 services:
@@ -71,7 +72,8 @@ services:
       DATABASE_URL: postgresql+asyncpg://brain:${POSTGRES_PASSWORD}@postgres:5432/second_brain
       REDIS_URL: redis://redis:6379/0
       QDRANT_URL: http://qdrant:6333
-      OLLAMA_BASE_URL: http://ollama:11434
+      LITELLM_API_BASE: http://litellm:4000
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY}
     depends_on:
       - postgres
       - redis
@@ -108,19 +110,22 @@ services:
       - "127.0.0.1:6333:6333"
     restart: unless-stopped
 
-  ollama:
-    image: ollama/ollama:latest
+  litellm:
+    image: ghcr.io/berriai/litellm:main-latest
+    command: --config /app/config.yaml
     volumes:
-      - ollama_data:/root/.ollama
+      - ./litellm/config.yaml:/app/config.yaml:ro
+    environment:
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY}
+      # 远端模型厂商的 API Key 通过环境变量传入，不写入 config.yaml
     ports:
-      - "127.0.0.1:11434:11434"
+      - "127.0.0.1:4000:4000"
     restart: unless-stopped
 
 volumes:
   postgres_data:
   redis_data:
   qdrant_data:
-  ollama_data:
 ```
 
 注意：Next.js 的 `NEXT_PUBLIC_API_URL` 会被打包到浏览器端，因而这里使用浏览器可访问的 `localhost:8000`。服务端容器之间则使用 Docker 服务名。若以后采用统一反向代理域名，应同步调整前端 API 地址和 CORS 配置。
@@ -178,9 +183,10 @@ docker compose exec postgres \
 postgres_data
 redis_data
 qdrant_data
-ollama_data
 minio_data
 ```
+
+LiteLLM 不保存需要持久化的数据，模型调用日志按需落到文件或外部日志系统。
 
 还应制定 PostgreSQL 备份与恢复、MinIO 对象备份、Qdrant 快照和配置文件备份策略。Redis 是否需要持久化应根据队列可靠性和缓存用途分别配置。
 
@@ -192,5 +198,5 @@ minio_data
 | API | `http://localhost:8000` | 默认仅本机访问 |
 | Swagger | `http://localhost:8000/docs` | API 文档 |
 | Qdrant | `http://localhost:6333` | 向量数据库 |
-| Ollama | `http://localhost:11434` | 本地模型 |
+| LiteLLM | `http://localhost:4000` | 模型网关（代理到远端模型） |
 | MinIO | `http://localhost:9000`（API）/ `:9001`（控制台） | 对象存储 |

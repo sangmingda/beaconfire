@@ -30,7 +30,7 @@
 - [09 PostgreSQL 数据库设计](docs/09-database.md)：数据库规范、Schema 划分、核心数据表、SQL 初始文件
 - [10 API 规范](docs/10-api.md)：统一前缀、响应结构、错误结构、分组
 - [11 Linux Docker 本地部署](docs/11-deployment.md)：服务与端口规划、Compose 配置、初始化、持久化与备份
-- [12 GPU 与模型资源规划](docs/12-gpu-models.md)：目标环境基线、模型调用链、资源约束
+- [12 模型调用与资源规划](docs/12-model-resources.md)：运行环境基线、模型调用链、选型要求、资源约束、降级处理
 - [13 Monorepo 工程目录](docs/13-monorepo.md)：目录结构
 - [14 安全设计](docs/14-security.md)：安全要求清单
 - [15 测试与验收](docs/15-testing.md)：后端、前端、部署测试
@@ -41,14 +41,14 @@
 
 - 前端：Next.js、React、TypeScript、Tailwind CSS
 - 后端：FastAPI、Pydantic v2、SQLAlchemy 2、Alembic
-- AI：LangGraph、Mem0、Cognee、LiteLLM、Ollama
+- AI：LangGraph、Mem0、Cognee、LiteLLM（模型全部远端调用，不使用 GPU 和本地模型）
 - 数据：PostgreSQL、Redis、Qdrant、MinIO
 - 集成：Plane（项目管理）、MCP Server（对接 Claude Code、Codex、OpenCode）
-- 部署：Docker Compose（Linux 本地部署）
+- 部署：Docker Compose（Linux 本地部署，CPU 运行，无 GPU 依赖）
 
 ## 当前状态
 
-文档版本 V1.3，处于阶段 1「数据库工程」。技术选型、Schema 划分和 `database/init/` 下的 SQL 初始文件已确定（尚未在 PostgreSQL 中运行验证），下一步是完善约束、关系和索引，再生成 SQLAlchemy 2 模型与 Alembic 迁移。详见 [docs/17-status.md](docs/17-status.md)。
+文档版本 V1.4，处于阶段 1「数据库工程」。模型策略已确定为纯 CPU 运行、全部调用远端模型。技术选型、Schema 划分和 `database/init/` 下的 SQL 初始文件已确定（尚未在 PostgreSQL 中运行验证），下一步是完善约束、关系和索引，再生成 SQLAlchemy 2 模型与 Alembic 迁移。详见 [docs/17-status.md](docs/17-status.md)。
 
 ## 许可证
 

@@ -32,7 +32,7 @@
 | 6 风险引擎 | [05 风险引擎](05-risk-engine.md) |
 | 7 AI 协同空间 | [06 协同空间](06-collaboration.md) |
 | 8 Web 前端 | [03 Dashboard](03-dashboard.md)、[04 任务引擎](04-task-engine.md)、[05 风险引擎](05-risk-engine.md)、[06 协同空间](06-collaboration.md) |
-| 9 部署与测试 | [11 部署架构](11-deployment.md)、[12 模型资源](12-gpu-models.md)、[15 测试与验收](15-testing.md) |
+| 9 部署与测试 | [11 部署架构](11-deployment.md)、[12 模型调用与资源规划](12-model-resources.md)、[15 测试与验收](15-testing.md) |
 
 ## 16.4 当前所处阶段
 

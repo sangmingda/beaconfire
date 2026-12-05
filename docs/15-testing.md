@@ -26,7 +26,9 @@
 
 - Docker Compose 全量启动。
 - 容器健康检查。
-- GPU 可用性验证。
+- 远端模型 API 连通性与鉴权验证。
+- 模型调用超时、重试和降级验证。
+- 数据持久化验证。
 - 数据持久化验证。
 - 重启恢复验证。
 - 数据备份和恢复验证。
@@ -50,4 +52,4 @@
 | 风险算法边界测试 | [05 风险引擎](05-risk-engine.md) |
 | Agent 工作流和工具权限测试 | [04 任务引擎](04-task-engine.md)、[06 协同空间](06-collaboration.md)、[14 安全设计](14-security.md) |
 | Dashboard、任务、风险预警、会议纪要前端测试 | [03 Dashboard](03-dashboard.md) |
-| 部署测试 | [11 部署架构](11-deployment.md)、[12 模型资源](12-gpu-models.md) |
+| 部署测试 | [11 部署架构](11-deployment.md)、[12 模型调用与资源规划](12-model-resources.md) |

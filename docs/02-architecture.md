@@ -18,9 +18,8 @@
 | 业务数据库 | PostgreSQL 16 | 平台业务事实数据 |
 | 缓存/队列 | Redis | 缓存和异步任务队列 |
 | 后台任务 | Celery | 文档解析、同步和计算任务 |
-| 文档解析 | Docling | PDF、Office 等文档解析 |
-| 本地模型 | Ollama | 本地模型推理 |
-| 模型网关 | LiteLLM | 统一接入本地和云端模型 |
+| 文档解析 | Docling | PDF、Office 等文档解析（CPU 模式） |
+| 模型网关 | LiteLLM | 统一接入远端对话与 Embedding 模型，不部署本地模型 |
 | 项目管理 | Plane | 项目、任务和状态事实来源 |
 | 对象存储 | MinIO | 原始文件和文档对象 |
 | AI 工具协议 | MCP Server | 向 Claude Code、Codex、OpenCode 等提供工具能力 |
@@ -58,10 +57,10 @@ flowchart TB
         Cognee[Cognee]
     end
 
-    subgraph Models["模型服务"]
+    subgraph Models["模型服务（全部远端调用）"]
         LiteLLM[LiteLLM]
-        Ollama[Ollama]
-        Cloud[Cloud LLM]
+        Cloud[远端对话模型 API]
+        Embedding[远端 Embedding API]
     end
 
     User --> Web
@@ -81,8 +80,9 @@ flowchart TB
     Worker --> PG
     Worker --> PlaneConnector
     Agent --> LiteLLM
-    LiteLLM --> Ollama
+    Worker --> LiteLLM
     LiteLLM --> Cloud
+    LiteLLM --> Embedding
 ```
 
 ## 2.3 数据职责边界
@@ -105,7 +105,9 @@ Mem0 与 Cognee 通过 Adapter 隔离职责，避免重复写入和双重事实�
 |---|---|---|
 | LangGraph Agent | Memory Adapter | 查询项目背景和历史经验 |
 | LangGraph Agent | Plane Connector | 读写项目和任务 |
-| LangGraph Agent | LiteLLM | 统一调用本地或云端模型 |
+| LangGraph Agent | LiteLLM | 统一调用远端对话模型 |
+| Mem0、Cognee | LiteLLM | 语义处理与向量化调用远端模型 |
+| Celery Worker | LiteLLM | 文档解析、向量化等后台任务调用远端模型 |
 | Risk Engine | PostgreSQL | 保存风险快照和预警 |
 | Risk Engine | Plane Connector | 获取项目和任务数据（定时触发） |
 | Celery Worker | Redis、PostgreSQL、Plane Connector | 消费异步任务，见 [08 Plane 集成](08-plane-integration.md) |
@@ -120,3 +122,7 @@ Mem0 与 Cognee 通过 Adapter 隔离职责，避免重复写入和双重事实�
 - 任务创建与查询。
 
 MCP Server 与后端共享同一套业务逻辑和权限模型，不绕过 [安全设计](14-security.md) 中的约束。
+
+## 2.6 模型调用约束
+
+系统不使用 GPU，不部署本地模型。所有模型能力均通过 LiteLLM 调用远端 API，详见 [12 模型调用与资源规划](12-model-resources.md)。

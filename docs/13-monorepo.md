@@ -72,7 +72,7 @@ personal-ai-second-brain/
 | `backend/app/models/`、`backend/app/repositories/`、`alembic/`、`database/` | [09 数据库设计](09-database.md) |
 | `backend/app/api/` | [10 API 规范](10-api.md) |
 | `docker-compose.yml`、`deploy/` | [11 部署架构](11-deployment.md) |
-| `backend/app/workers/` | [08 Plane 集成](08-plane-integration.md)、[12 模型资源](12-gpu-models.md) |
+| `backend/app/workers/` | [08 Plane 集成](08-plane-integration.md)、[12 模型调用与资源规划](12-model-resources.md) |
 | `mcp-server/` | [02 架构](02-architecture.md) |
 | `backend/app/risk/` | [05 风险引擎](05-risk-engine.md) |
 | `backend/app/agents/` | [04 任务引擎](04-task-engine.md)、[06 协同空间](06-collaboration.md) |

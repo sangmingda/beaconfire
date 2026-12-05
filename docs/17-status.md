@@ -6,6 +6,7 @@
 
 - 四大核心产品模块。
 - 核心技术栈与组件职责边界。
+- 纯 CPU 运行，全部模型能力通过远端 API 调用，不使用 GPU 和本地模型。
 - Linux Docker Compose 本地部署基线。
 - Web 本地访问入口 `http://localhost:3000`。
 - FastAPI API 入口规划 `http://localhost:8000`。
