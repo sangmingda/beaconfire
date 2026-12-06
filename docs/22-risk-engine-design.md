@@ -35,25 +35,25 @@ class DataQuality(ApiModel):
     missing: list[str] = []; notes: list[str] = []; source_synced_at: datetime | None   # Plane 同步时间，非计算时间
 class RiskSnapshotDTO(ApiModel):
     id: UUID; workspace_id: UUID; run_id: str; project_id: UUID | None
-    object_type: Literal["task","project","milestone"]; object_id: UUID
-    risk_score: float; level: Literal["Critical","High","Medium","Low"]
+    object_type: Literal["task","project","milestone"]; object_id: str   # task 为 Plane external id，project/milestone 为 UUID 字符串
+    risk_score: float; level: Literal["Critical","High","Medium","Low"]; primary_risk_type: str
     weights: RiskWeights; sub_scores: RiskSubScores; algorithm_version: str
     data_quality: DataQuality; computed_at: datetime; created_at: datetime; trace: Trace
 class RiskItemDTO(ApiModel):        # 最新快照 + 未关闭预警摘要
-    id: UUID; object_type: str; object_id: UUID; object_title: str; snapshot_id: UUID
+    id: UUID; object_type: str; object_id: str; object_title: str; snapshot_id: UUID
     risk_score: float; level: str; primary_risk_type: str; open_alert_id: UUID | None
     trend: Literal["up","down","flat"] | None    # 间隔 <1 天为 flat
     sub_scores: RiskSubScores | None; data_quality: DataQuality; trace: Trace
 class AlertDTO(ApiModel):
-    id: UUID; workspace_id: UUID; object_type: str; object_id: UUID; object_title: str
-    risk_type: str; level: str; score: float; status: AlertStatus; assignee_id: UUID | None
+    id: UUID; workspace_id: UUID; object_type: str; object_id: str; object_title: str
+    risk_type: str; level: str; score: float; status: AlertStatus; title: str; detail: str | None; assignee_id: UUID | None
     dedup_key: str; snapshot_id: UUID; run_id: str; occurrence_count: int; level_changed_at: datetime | None
     first_seen_at: datetime; last_seen_at: datetime
     acknowledged_at: datetime | None; acknowledged_by: UUID | None
     resolved_at: datetime | None; resolved_by: UUID | None; resolve_note: str | None; trace: Trace
 class RecalculateRequest(ApiModel):
     object_type: Literal["task","project","milestone"]
-    object_ids: list[UUID] | None = None; project_ids: list[UUID] | None = None
+    object_ids: list[str] | None = None; project_ids: list[UUID] | None = None
     force: bool = False; run_id: str | None = None; reason: str | None = None
     # object_ids=None 为全 Workspace；force 跳过新鲜度检查；同 run_id 幂等；reason ≤200 字
 class AlertActionRequest(ApiModel):
@@ -73,7 +73,7 @@ class RecalculateResult(ApiModel):
 |---|---|---|---|
 | `id` / `workspace_id` | UUID / UUID | PK / NOT NULL, FK `core.workspaces` | 隔离边界 |
 | `run_id` | varchar(64) | NOT NULL | 批次号，幂等键组成 |
-| `object_type` / `object_id` / `project_id` | varchar(16) / UUID / UUID | NOT NULL / NULL | `task` / `project` / `milestone`；`project_id` 供按项目过滤 |
+| `object_type` / `object_id` / `project_id` | varchar(16) / varchar(64) / UUID | NOT NULL / NULL | `task` / `project` / `milestone`；任务侧 `object_id` 存 Plane external id（对齐 [21](21-task-engine-design.md) 的 `task_id: str`），项目与里程碑存 UUID 文本；`project_id` 供按项目过滤与快照聚合 |
 | `risk_score` / `level` | numeric(4,1) / varchar(8) | NOT NULL, CHECK 0—100 | 综合分与等级；DB 存小写 `low` / `medium` / `high` / `critical`，DTO 用 `Low` / `Medium` / `High` / `Critical`（映射见 §22.2.4） |
 | `primary_risk_type` | varchar(16) | NOT NULL | 综合分贡献最高者 `argmax(wᵢ·sᵢ)`，并列按 §22.4.3 固定顺序；供 M03 `top_risk_type` 与预警归属 |
 | `weights` | jsonb | NOT NULL | 计算时实际生效的六项权重 |
@@ -89,7 +89,7 @@ class RecalculateResult(ApiModel):
 | 字段 | 类型 | 约束 | 说明 |
 |---|---|---|---|
 | `id` / `workspace_id` | UUID / UUID | PK / NOT NULL | |
-| `object_type` / `object_id` | varchar(16) / UUID | NOT NULL | 同快照 |
+| `object_type` / `object_id` | varchar(16) / varchar(64) | NOT NULL | 同快照，任务侧同为 Plane external id |
 | `risk_type` | varchar(16) | NOT NULL | 六类之一；取 `snapshot.primary_risk_type`（§22.4.3 并列顺序），一个对象同一时刻只对「主风险」开预警，避免六条同源预警 |
 | `level` / `score` | varchar(8) / numeric(4,1) | NOT NULL | 当前等级与触发分；等级同样 DB 存小写、DTO 大写（§22.2.4） |
 | `title` / `detail` | varchar(200) / text | NOT NULL / NULL | 人读标题（如「T-102 · 王芳 · 预计延期 4 天」）与依据明细，由引擎按模板生成，禁止出现空标题 |
@@ -133,7 +133,9 @@ class RiskEngine:      # backend/app/risk/engine.py，打分纯逻辑，无 IO
     async def recalculate(self, *, workspace_id: UUID, req: RecalculateRequest) -> RecalculateResult: ...
 class RiskService:     # backend/app/services/risk/service.py
     async def list_risks(self, *, workspace_id: UUID, query: RiskListQuery) -> Page[RiskItemDTO]: ...
-    async def get_risk(self, *, workspace_id: UUID, risk_id: UUID) -> RiskItemDTO: ...
+    async def get_risk(self, *, workspace_id: UUID, risk_id: str) -> RiskItemDTO: ...   # id_kind=snapshot 时为快照 UUID 文本，object 时为 object_id
+    async def latest_snapshots(self, *, workspace_id: UUID,
+                               project_ids: Sequence[UUID] | None = None) -> list[RiskSnapshotDTO]: ...
 class AlertService:
     async def list(self, *, workspace_id: UUID, query: AlertListQuery) -> Page[AlertDTO]: ...
     async def acknowledge(self, *, workspace_id: UUID, alert_id: UUID, req: AlertActionRequest) -> AlertDTO: ...
@@ -141,6 +143,8 @@ class AlertService:
 ```
 
 `RiskListQuery`：`level[]`、`risk_type[]`、`project_id`、`object_type`、`min_score`、`only_open`、`sort`（白名单 `-risk_score` / `-computed_at` / `risk_score`）、`page`、`page_size`。`AlertListQuery`：`status[]`、`level[]`、`assignee_id`、`sort`（白名单 `-last_seen_at` / `-score`）。非白名单排序字段返回 `50001`。`EvalContext` 由调用方构造一次、批内复用：`run_id`、`now`（`Clock.now()` 只取一次）、`workspace_tasks`、`project`、`source_synced_at`。
+
+`latest_snapshots` 是 [20](20-dashboard-design.md) §20.6 指定的只读入口：每项目取 `object_type='project'` 的最新一条快照（`computed_at` 最大，同刻取 `id` 最大，与 20 §20.4.7 一致）；无快照项目**不出现**在返回值中，既不补 0 分也不返回 `None` 行，缺失由 M03 记入 `missing["risk_snapshot"]`；`project_ids=None` 表示当前 Workspace 全部项目。该方法只读、无副作用、不加锁、绝不触发 `recalculate`；不属于当前 Workspace 的 `project_ids` 静默忽略（返回剩余部分），可见性与 404 由 M03 按 `30002` 自行判定。
 
 ### 22.3.2 REST 接口
 
@@ -263,11 +267,13 @@ SQLite 侧改为 `INSERT OR IGNORE` + 按同一唯一键 `SELECT`；两种写法
 | `open → acknowledged` | `POST /alerts/{id}/acknowledge`，`expected_status=open` | 写 `acknowledged_at/by` | 是 |
 | `open → resolved`、`acknowledged → resolved` | `POST /alerts/{id}/resolve` | 写 `resolved_at/by`、`resolve_note`、`resolution`；未确认时 `acknowledged_at` 保持 `NULL`，`note` 与 `resolution` 必填 | 是 |
 | `resolved → open` | 新一批命中同 `object_id + risk_type` 且新分 ≥35 | 清空 `resolved_*`，`occurrence_count+1`，`last_seen_at=now`，`first_seen_at` 保留 | 是（复发） |
-| `x → x` | 幂等重复提交 | 无变更，返回 200 与当前对象 | 是 |
+| `x → x` | 重复提交同一动作（已 `acknowledged` 再 ack、已 `resolved` 再 resolve） | 无变更，返回 `10010`（HTTP 409），不改写时间戳、`note` 与处置结果（对齐 [27](27-alpha-testing.md) AT-X-003 第 6 步） | 否 → `10010` |
 | `acknowledged → open`、`resolved → acknowledged` | — | — | 否 → `50003` |
 | 任意 → 非法枚举值 | 入参 | Pydantic 拒绝 | 否 → `10001` |
 
-`expected_status` 与当前状态不符一律 `50003`（HTTP 409），不静默覆盖；`resolve` 缺 `note` 或 `resolution` 返回 `50010`。
+`expected_status` 与当前状态不符时分两档：当前状态**已等于**目标状态 → `10010`（与 [27](27-alpha-testing.md) AT-X-003 第 6 步「重复 acknowledge → `10010`」一致，前端据此提示「已处理」）；其余不符 → `50003`。两者都不静默覆盖。`resolve` 缺 `note` 或 `resolution` 返回 `50010`；`run_id` 重放不是状态迁移，仍按 §22.4.5 幂等处理，不返回 `10010`。
+
+暂停项目（`core.projects.status='paused'`，[19](19-core-data.md) §19.4）：批量打分照常覆盖，快照按真实分落库；预警仍在真实等级上开立、去重与升级判定，仅**展示**降一级（`Critical→High`、`High→Medium`、`Medium→Low`、`Low` 不展示为预警），并在 `AlertDTO.trace.data_quality.notes` 写入 `project_paused` 供前端标注。降级是展示口径，不写库、不参与 `dedup_key` 计算。
 
 ## 22.6 依赖与配置
 
@@ -293,7 +299,7 @@ SQLite 侧改为 `INSERT OR IGNORE` + 按同一唯一键 `SELECT`；两种写法
 |---|---|---|---|
 | `50001` | 422 | 排序或过滤参数非法 | 非白名单 `sort`、`min_score` 越界；返回允许值列表 |
 | `50002` | 404 | 风险 / 预警不存在或不属于当前 Workspace | 跨 Workspace 一律按不存在处理，不泄露存在性 |
-| `50003` | 409 | 预警状态不允许该操作 | 非法迁移或 `expected_status` 不符；返回当前 `status` |
+| `50003` | 409 | 预警状态不允许该操作 | 非法迁移，或 `expected_status` 不符且目标状态**未达成**；返回当前 `status`。目标状态已达成时改用共享码 `10010`（§22.5） |
 | `50004` | 422 | 数据不足，可用权重 < 0.60 | 不写快照、不发预警；返回 `data_quality.missing` |
 | `50005` | 503 | Plane 不可用且无可用历史快照 | 禁止写入空分 / 零分快照；提示稍后重试 |
 | `50006` | 429 | 同 Workspace 重算进行中或超频 | 携带当前 `run_id`，前端据此去重轮询 |
@@ -335,12 +341,16 @@ SQLite 侧改为 `INSERT OR IGNORE` + 按同一唯一键 `SELECT`；两种写法
 | `UT-M05-023` | 等级降低 | Critical → High | 旧行保持 Critical，新建 1 行 High（共 2 行未关闭） | §22.4.4 |
 | `UT-M05-024` | 已确认的预警 | `acknowledged → open` | 抛 `INVALID_ALERT_TRANSITION`（`50003`），状态不变 | §22.5 |
 | `UT-M05-025` | 已解决后复发 | `resolved` 后新分 ≥35 | `status=open`，`first_seen_at` 不变，`occurrence_count+1` | §22.5 |
-| `UT-M05-026` | 跨 Workspace；Plane 不可用且无历史 | `WS-B` 访问 `WS-A` 的 risk / alert；另一例 `PlaneConnector` 抛超时 | 前者均 `50002` 且响应体不含对象信息；后者 `50005`，`risk_snapshots` 与 `risk_alerts` 零写入 | §22.7 |
+| `UT-M05-026` | 跨 Workspace；Plane 不可用且无历史 | `WS-B` 访问 `WS-A` 的 risk / alert；另一例 `PlaneConnector` 抛超时 | 前者均 `50002` 且响应体不含对象信息；后者 `50005`，`risk.risk_snapshots` 与 `risk.alerts` 零写入 | §22.7 |
+| `UT-M05-027` | 项目 p1 两条快照、p2 一条、p3 无快照 | `latest_snapshots(workspace_id, project_ids=[p1,p2,p3])` | 返回 2 条：p1 取 `computed_at` 最大者（同刻取 `id` 最大）；p3 不出现、不补 0 分 | §22.3.1 |
+| `UT-M05-028` | 库中某快照 `level='high'` | `GET /risks?level=High` 后读 DTO | 查询命中该行且 DTO `level="High"`；直接读库仍为小写 `high` | §22.2.2、§22.2.4 |
+| `UT-M05-029` | 已 `acknowledged` 的预警 | 再次 `POST /alerts/{id}/acknowledge`（`expected_status="open"`） | `10010`（409），`acknowledged_at` / `acknowledged_by` 不变，不新增审计记录 | §22.5、§22.7 |
+| `UT-M05-030` | 项目 `status='paused'` | 真实分 82.0 的任务重算 | 快照 `level=Critical`（真值不改）；`AlertDTO.trace.data_quality.notes` 含 `project_paused`；`dedup_key` 与未暂停时完全相同 | §22.5 |
 
 ## 22.9 实现注意事项
 
-- **批量性能**：单次最多 `MAX_BATCH_TASKS=200` 个任务，`workspace_tasks` 与 `project` 一次预取（避免 N+1），纯函数打分不在事务内；200 个任务端到端 ≤2s，超限分批且每批独立 `run_id` 后缀。
+- **批量性能**：单次最多 `MAX_BATCH_TASKS=200` 个任务，`workspace_tasks` 与 `project` 一次预取（避免 N+1），纯函数打分不在事务内；200 个任务端到端 ≤2s，超限分批且每批独立 `run_id` 后缀。[18](18-detailed-design.md) §18.8.3 的 2s 是验收上限；[27](27-alpha-testing.md) `PT-002` 放宽到 3.0s，实现按 2s 自测、按 3.0s 判定不回退。
 - **快照留存**：每日 03:00（`FixedClock` 可测）按 `SNAPSHOT_RETENTION_DAYS` 清理，每批 `DELETE ... LIMIT 5000`；被 `risk.alerts.snapshot_id` 引用的行由外键保护，不删。
 - **可解释性**：`evidence`（依据）+ `formula_id` + `algorithm_version` + `weights` 四件套缺一不可；前端评分明细行对齐原型 `s2-risk.js` 的「名称 / 权重% / 比例条 / 分数 / 依据」结构，页脚 `trace` 展示计算时间、算法版本与数据来源同步时间。
 - **舍入**：禁止用 Python 内置 `round`（银行家舍入会让 34.95 → 34.9），统一 `Decimal(str(x)).quantize(Decimal("0.1"), ROUND_HALF_UP)`；全程 float 计算、仅在输出时量化。
-- **日志、审计与并发**：`50004/50005/50006` 记 WARNING 并带 `run_id`、`object_id`、缺失字段；每次重算记一条 INFO 汇总（computed / skipped / alerts_created / alerts_updated / 耗时）；预警确认与处理写 M12 审计日志，只记动作与 `note`，不记任务正文。重算锁按 Workspace 粒度；预警状态迁移用 `SELECT ... FOR UPDATE`（SQLite 用事务 + `UPDATE ... WHERE status = :expected`），受影响行数为 0 即判定 `50003`。
+- **日志、审计与并发**：`50004/50005/50006` 记 WARNING 并带 `run_id`、`object_id`、缺失字段；每次重算记一条 INFO 汇总（computed / skipped / alerts_created / alerts_updated / 耗时）；预警确认与处理写 `audit.audit_logs`（经 M02 `AuditRepository`，`target_type='alert'`，事件 `alert_acknowledged` / `alert_resolved`），只记动作、`resolution` 与 `note`，不记任务正文。重算锁按 Workspace 粒度；预警状态迁移用 `SELECT ... FOR UPDATE`（SQLite 用事务 + `UPDATE ... WHERE status = :expected`），受影响行数为 0 即判定 `50003`。

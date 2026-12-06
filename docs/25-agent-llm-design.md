@@ -20,7 +20,7 @@
 1. **业务代码禁止直接调用任何厂商 SDK**。禁止 `import openai` / `anthropic` / `requests` 直接打模型端点；LiteLLM 是访问远端模型的唯一出口（见 [12](12-model-resources.md) §12.2）。
 2. **规则能完成的事不调模型**。风险评分、进度统计、工期基线、关键词检索、权限判断、状态机迁移全部由确定性代码完成；模型只出现在「自然语言 → 结构」与「非结构化文本 → 摘要」这类规则写不出来的地方。
 3. **模型输出仅供参考，不作为事实**。任务草案、纪要、记忆候选、风险叙述一律先进草稿态，经用户确认或领域校验后才落库；`trace.sources` 只指向真实记录，不得引用模型自述内容。
-4. 本篇不定义 HTTP 路由（各业务篇各自定义），不定义 M03—M07 的业务算法，也不定义前端展示。
+4. 本篇不定义业务 HTTP 路由（各业务篇各自定义），只提供一条排障用的只读查询（§25.3.4）；也不定义 M03—M07 的业务算法与前端展示。
 
 ## 25.2 数据结构
 
@@ -72,8 +72,10 @@ PURPOSES: dict[str, PurposeSpec]  # 五项，配置见下表
 | `task_breakdown` | `${LLM_MODEL_CHAT}` | 0.2 | 45 | 2048 | 是 | 2 | 是（规则拆解） | M04 |
 | `meeting_minutes` | `${LLM_MODEL_CHAT}` | 0.3 | 60 | 4096 | 是 | 2 | 是（段落规则） | M06 |
 | `memory_extract` | `${LLM_MODEL_CHAT}` | 0.1 | 30 | 1024 | 是 | 2 | 是（模式匹配） | M07 |
-| `dashboard_query` | `${LLM_MODEL_CHAT}` | 0.0 | 20 | 512 | 是 | 1 | 是（意图词表） | M03 |
+| `dashboard_query` | `${LLM_MODEL_CHAT}` | 0.0 | 8 | 512 | 是 | 0 | 是（意图词表） | M03 |
 | `risk_narrative` | `${LLM_MODEL_CHAT}` | 0.4 | 30 | 800 | 否 | 1 | 是（模板） | M05 |
+
+`dashboard_query` 的 `timeout_s=8`、`max_retries=0` 取自 [20 看板详细设计](20-dashboard-design.md) §20.9（同步交互不排队也不做后台重试），两侧必须一致；分类类用途一律 `temperature=0.0`，保证同一输入可复现。
 
 ### 25.2.3 调用上下文与编排状态
 
@@ -98,6 +100,12 @@ class NodeSpec(BaseModel):
     next: str | None           # 单出边；None 表示终点
     max_retries: int = 0       # 节点级重试，不改 GraphRun 状态机
     allow_degraded: bool = True
+
+class GraphSpec(BaseModel):            # 一张图的完整声明，便于注册与校验
+    name: str                          # 图名，用于日志与排障
+    version: str                       # 写入 trace.algorithm_version（§18.4.6）
+    entry: str                         # 入口节点名，必须在 nodes 中
+    nodes: dict[str, NodeSpec]
 
 class GraphRun(BaseModel):
     run_id: UUID
@@ -177,8 +185,8 @@ class LLMClient:                             # 业务代码唯一入口
 ```python
 # backend/app/agents/graph_base.py
 class GraphRunner:
-    def __init__(self, clock: Clock) -> None: ...
-    async def run(self, graph: dict[str, NodeSpec], entry: str, state: GraphState) -> GraphState:
+    def __init__(self, clock: Clock, max_steps: int = 32) -> None: ...
+    async def run(self, graph: GraphSpec, state: GraphState) -> GraphState:
         """沿 next 单链推进；节点异常按 NodeSpec.max_retries 重试，
         仍失败则 GraphRun.status=failed 并中止，不跳过节点继续跑。"""
 
@@ -197,8 +205,22 @@ def tool_create_task_draft(ctx: CallContext, payload: dict) -> dict: ...
 | `tool.search_memory` | `read` | 只读检索，直接执行 |
 | `tool.list_tasks` | `read` | 只读列表，直接执行 |
 | `tool.create_task_draft` | `write` | 只写草稿表，不落正式任务，可自动执行 |
+| `tool.write_minutes` | `write` | 落 `collab.meetings` 的纪要与行动项，返回「待确认」态 |
+| `tool.query_dashboard` | `read` | 只按白名单意图取数，不做自由 SQL（[03](03-dashboard.md) §3.4） |
 | `tool.sync_to_plane` | `dangerous_write` | 会写外部系统，必须用户确认 |
 | `tool.invalidate_memory` | `dangerous_write` | 会让记忆失效，必须用户确认 |
+
+本仓库**不引入 `langgraph` 依赖**（保持本机零外部依赖可跑可测），`GraphRunner` 只保留够用的子集；与 LangGraph 的概念对应如下，将来若替换实现，对外接口与状态机保持不变：
+
+| LangGraph 概念 | 本实现对应 | 差异说明 |
+|---|---|---|
+| `StateGraph` | `GraphSpec`（`name` / `version` / `entry` / `nodes`） | 节点按名字显式注册，不依赖装饰器与自动连线 |
+| 节点函数 | `NodeSpec.handler` | 入参与返回都是 `GraphState`，纯 async 函数，可单测 |
+| 边 / 条件边 | `NodeSpec.next` | 只支持单出边；分支由 handler 内部决定下一个 `next`，无表达式路由 |
+| state / channel | `GraphState.values` | 只允许显式读写，无 reducer，禁止隐式全局状态 |
+| checkpointer | `agent.agent_runs` + `GraphRun` 快照 | 运行态与长期记忆分离，**不写 Mem0**（[02](02-architecture.md) §2.3、[07](07-memory.md) §7.4） |
+| `interrupt` / human-in-the-loop | `ToolPermission.require` + 用户确认 | 确认发生在 API 层，不在图内阻塞线程 |
+| `recursion_limit` | `GraphRunner(max_steps=32)` | 超步数即中止，按 `GRAPH_NODE_FAILED` 落错误码，不无限推进 |
 
 ### 25.3.4 REST API
 
@@ -214,7 +236,7 @@ M09 是内部能力，不暴露业务路由，只提供一条排障查询（响�
 
 | 情况 | 处理 |
 |---|---|
-| 超时、`429`、`5xx` | 重试，退避 `0.5s` → `1.5s` → `4s`，最多 3 次（共 4 次调用） |
+| 超时、`429`、`5xx` | 重试，退避 `0.5s` → `1.5s` → `4s`；实际次数取 `min(LLM_MAX_RETRIES, PurposeSpec.max_retries)`，默认 2 次（共 3 次调用） |
 | 非 `429` 的 `4xx`（`400/401/403/404`） | 不重试，属配置或鉴权错误，记 `ERROR` 后直接降级 |
 | 连续 5 分钟内失败 ≥ 5 次 | 熔断 60s，期间不再发请求，直接走降级路径 |
 | 业务超时 | `PurposeSpec.timeout_s` 为单次调用上限；重试总耗时不得超过 2 倍 |
@@ -301,7 +323,7 @@ demo 模式与单元测试都走这张表，规则必须与各业务篇一致（
 |---|---|---|---|---|
 | `UT-M09-001` | `LLM_BACKEND=litellm` | `purpose=task_breakdown` | 调用 `LiteLLMProvider`，`model` 为解析后的占位值 | §25.3.2 |
 | `UT-M09-002` | `LLM_BACKEND=rule` | 同一次调用 | 调用 `RuleBasedProvider`，`degraded=True` | §25.3.2 |
-| `UT-M09-003` | 假 provider 恒超时 | 一次 `complete` | 共 4 次调用，退避 0.5 / 1.5 / 4 秒 | §25.4.1 |
+| `UT-M09-003` | 假 provider 恒超时 | 一次 `complete` | 共 3 次调用（默认重试 2 次），退避 0.5 / 1.5 秒，随后按 §25.7 降级 | §25.4.1 |
 | `UT-M09-004` | 假 provider 返回 `401` | 一次 `complete` | 只调用 1 次，不重试，抛 `LLMUnavailableError` | §25.4.1 |
 | `UT-M09-005` | 前一次 `429`、后一次成功 | 一次 `complete` | `attempts=2`，结果正常 | §25.4.1 |
 | `UT-M09-006` | `5xx` 重试耗尽且允许降级 | `task_breakdown` | 返回规则结果并标 `degraded` | §25.7 |
@@ -317,6 +339,12 @@ demo 模式与单元测试都走这张表，规则必须与各业务篇一致（
 | `UT-M09-016` | `dangerous_write` 未确认 / 已确认 | `tool.sync_to_plane` | 前者拒绝、后者执行 | §25.3.3 |
 | `UT-M09-017` | 图中第 2 个节点抛异常 | `GraphRunner.run` | `status=failed`，第 3 个节点未执行 | §25.5 |
 | `UT-M09-018` | 节点首次失败、重试成功 | `GraphRunner.run` | `status=succeeded`，无额外状态迁移 | §25.5 |
+| `UT-M09-019` | 文本含手机号、邮箱、身份证与 `sk-` 密钥 | 一次 `complete` 后读结构化日志与 `agent_runs` | 四类均被替换为 `***`，日志与摘要中无原文；对同一字段二次脱敏结果不变（幂等） | §25.4.6 |
+| `UT-M09-020` | 当日累计已达 `LLM_DAILY_TOKEN_BUDGET` | `task_breakdown` 与 `dashboard_query` 各调用一次 | 前者按 §25.7 降级，后者仍成功；不产生超额上游调用 | §25.4.5 |
+| `UT-M09-021` | `LLM_PURPOSE_OVERRIDES` 含未注册 purpose 或非法字段 | 启动自检 | 启动失败并抛 `LLM_CONFIG_INVALID`，不带病运行、不发起任何请求 | §25.6 |
+| `UT-M09-022` | `LLM_BACKEND=litellm` 且 `LITELLM_API_KEY` 为空 | 启动自检 | 立即失败并指出缺失变量名，日志中不出现任何密钥片段 | §25.6 |
+| `UT-M09-023` | 五个 purpose 全部注册 | 遍历 `PURPOSES` | 恰 5 项，`model` 均为 `${LLM_MODEL_*}` 占位（无厂商型号硬编码），`timeout_s > 0`、`max_retries ≥ 0` | §25.2.2 |
+| `UT-M09-024` | 构造长度超过 `max_steps` 的链式图 | `GraphRunner.run` | 在步数上限处中止，`status=failed` 且错误码为 `GRAPH_NODE_FAILED`，不无限推进 | §25.3.3 |
 
 ## 25.9 实现注意事项
 

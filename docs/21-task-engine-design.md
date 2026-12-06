@@ -47,6 +47,7 @@ class DependencyType(StrEnum): EXPLICIT, SIMILAR, MANUAL = "explicit", "similar"
 | `DraftPatch` | `subtasks: list[SubtaskPatch]`、`removed_seqs: list[int]`、`priority_override: Priority\|None`、`planned_finish: date\|None`、`expected_version: int`(必填)；`raw_text` 与 `project_id` **不可改**，出现即 `10001` |
 | `TaskDTO` | `id: str`(Plane external id)、`workspace_id`、`project_id`、`title`、`description: str\|None`、`status: str`(Plane 原生状态名，不映射枚举)、`priority: Priority\|None`、`owner_user_id: UUID\|None`、`estimate_days: float\|None`、`planned_finish: date\|None`、`draft_id: UUID\|None`(溯源)、`trace` |
 | `TaskListQuery` | `project_id`、`status: list[str]`、`priority: list[Priority]`、`owner_user_id`、`q: str\|None`(标题 LIKE)、`sort: str`(白名单 `created_at`/`-created_at`/`title`/`-title`/`planned_finish`，默认 `-created_at`)、`page`(默认 1)、`page_size`(默认 20，上限 100) |
+
 字段名以本篇为准：[27 验收测试](27-alpha-testing.md) 中的 `duration_estimate` / `owner_suggestion` 分别对应 `estimate_days` / `owner_user_id`（草案级建议列表为 `owner_suggestions`，按 `owner_user_id` 索引）；同一字段两篇不得各写一套名。
 
 ### 21.2.3 存储取舍

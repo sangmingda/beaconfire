@@ -1,260 +1,360 @@
 # 23 沉浸式 AI 协同空间详细设计
 
-模块编号 **M06**，代码位置 `backend/app/services/collab/`、`backend/app/agents/collab_graph.py`、`backend/app/api/meetings.py`、`frontend/src/features/collaboration/`。本篇服从 [18 详细设计总览与统一契约](18-detailed-design.md)：模块编号、错误码段位 `60000`—`60999`、API 包络、DTO 约定、用例编号 `UT-M06-0NN`、§18.10 九章模板与 §18.12 适配器协议均不得改动。
+本篇是 [18 详细设计总览与统一契约](18-detailed-design.md) 之下 M06 的落地设计，服从其全部契约：错误码段位 `60000`—`60999`（§18.4.4）、统一包络（§18.4.2/18.4.3）、DTO 与数值约定（§18.5）、用例编号 `UT-M06-0NN`（§18.8.2）、`Protocol` 签名（§18.12，原样引用不改字符）、9 章模板（§18.10）；边界争议按 §18.13 处理，与既有篇目的偏差集中在 23.9 末尾说明。
+
+功能范围来自 [06 协同空间](06-collaboration.md)；决策记忆口径来自 [07 记忆策略](07-memory.md) §7.3/§7.4；Plane 写入与外部映射来自 [08 Plane 集成](08-plane-integration.md) §8.2/§8.4；表归属受 [09 §9.7](09-database.md) 约束；字段形态与 [prototype/s3-collab.js](../prototype/s3-collab.js) 的 5 步演示一致（`A-1`、`D-1`、`PLN-xxxx`、`mem_xxxx`、单文件 200 MB、`.txt/.md/.docx/.mp3/.m4a`）。
+
 ## 23.1 职责与边界
 
-M06 把「会议 / 讨论」的非结构化记录变成**可核对的事实记录 + 结构化建议**，用户逐项确认后才产生副作用。
+协同空间的产出只有一种形态：**会议纪要 = 事实记录 + 结构化建议**。事实记录是原件与转写文本；结构化建议是纪要、决策、Action Item、风险、未决问题五块候选，人工确认前不具备任何外部效力。
 
-| 职责 | 说明 |
+| 做 | 说明 |
 |---|---|
-| 原始记录留存 | 上传原文写入对象存储，库内只存引用 `raw_object_key`，不存正文 |
-| 纪要生成 | 调 `LLMProvider(purpose='meeting_minutes')` 产出 topics / decisions / action_items / risks / open_questions |
-| 逐项确认 | `confirm-sync` 对每个 Action Item 与决策执行 accept / reject / edit |
-| 确认后同步 | accept 的 Action Item 在用户显式勾选后转 M04 任务草案；accept 的决策写长期记忆 |
-| 历史检索 | `search_discussions` 在 Workspace + 权限范围内排序截断 |
+| 接收并保存原件 | 文件或粘贴文本落对象存储，库内只留引用与校验信息 |
+| 生成结构化建议 | 五块内容，每条都带 `evidence` 原文引用 |
+| 逐项复核 | 一次请求内 accept / reject / edit 混排，可改负责人与截止日期 |
+| 确认后写外部系统 | 经 `PlaneConnector.create_tasks` 写 Plane，经 `MemoryAdapter.add` 沉淀决策 |
+| Action Item 转任务草案 | 经 M04 窄接口交出，由任务侧继续拆解、估算、确认；历史讨论检索按标题/纪要/决策三维度打分 |
 
-**边界（不做什么）**：Plane 任务状态与 Webhook 归 M08；记忆去重、合并、失效、检索打分归 M07；任务拆解、优先级、工期预测归 M04；未经确认的条目自动入库、用模型输出补全原文没有的事实，本模块明确禁止。
+| 不做 | 原因 |
+|---|---|
+| 不把纪要当任务事实 | 任务、状态、负责人、截止日期的唯一事实来源是 Plane（[08 §8.5](08-plane-integration.md)） |
+| 未确认不写 Plane、不写记忆 | [06 §6.6](06-collaboration.md) 硬约束，以「外部适配器调用次数为 0」断言 |
+| 不自动把 Action Item 变成任务 | 双层确认：先 accept，再显式「转为任务」（对比 [04 §4.6.1](04-task-engine.md)） |
+| 不实现音频转写 | 转写是 M09 能力；不可用时音频返回 `60003`，提示改传转写文本 |
+| 不做跨 Workspace 检索或聚合 | 与 `10004`「不泄露存在性」一致 |
+| 不重复实现记忆写入管线、不直连 Plane HTTP | 去重/冲突检测/价值评估在 M07（[07 §7.2](07-memory.md)）；Plane 实现与重试在 M08 |
 
-三条硬约束（[06 协同空间](06-collaboration.md) §6.6）：
-
-1. **未确认不得写 Plane、不得写记忆**——`reviewing` 下全部条目只是建议，只有 `confirmed` / `partial` 允许产生外部副作用。
-2. **原始记录存对象存储，库内只存引用**——`raw_object_key` 是唯一入口，删会议必须同步处理对象。
-3. **来源可追溯**——每条建议带 `evidence` 原文片段与 `evidence_offset`；决策写记忆时 `source.type='meeting'`。
-
-**与 [06](06-collaboration.md) 的落地差异（为什么这样落地）**：06 只描述「确认后同步」的意图，本篇把它固化为 `review_status` + `ReviewAction` 的逐项动作，Plane 与记忆写入全部后置到 `confirmed`/`partial`，`reviewing` 下零副作用；06 未定义模型不可用时的行为，本篇按 §18.12 走规则兜底并标 `degraded=true` 而非整场失败——纪要抽取是辅助能力，不该阻塞回顾与人工确认；06 的错误码叙述归并到 §18 的 `60000`—`60999` 段位，对外只暴露本篇 §23.7 的九个码。
-## 23.2 数据结构
-
-### 23.2.1 枚举
-
-统一 `StrEnum`，数据库存字符串。
-
-| 枚举 | 取值 | 说明 |
-|---|---|---|
-| `MeetingStatus` | `uploaded` / `structured` / `reviewing` / `confirmed` / `partial` / `synced` / `failed` | 会议主状态，见 §23.5 |
-| `ActionItemStatus` | `proposed` / `accepted` / `rejected` / `edited` / `synced` / `sync_failed` | 单条 Action Item 状态 |
-| `DecisionStatus` | `proposed` / `accepted` / `rejected` / `recorded` / `record_failed` | 决策状态；`recorded` 表示已写记忆 |
-| `SourceChannel` / `ReviewAction` | `upload_file` / `paste_text` / `chat_transcript` / `api`；`accept` / `reject` / `edit` | 原文进入渠道 / 逐项确认动作 |
-
-### 23.2.2 领域对象与 DTO
-
-均继承 `ApiModel`（`extra="forbid"`、`str_strip_whitespace=True`、时间 `AwareDatetime`）。
-
-```python
-class MeetingCreateRequest(ApiModel):
-    title: str; meeting_at: AwareDatetime; participants: list[str] = []; language: str = "zh-CN"
-    source_channel: SourceChannel; project_id: UUID | None = None
-    raw_content: str | None = None; raw_object_key: str | None = None   # 二选一，正文落对象存储
-class MeetingDTO(ApiModel):
-    id: UUID; workspace_id: UUID; title: str; meeting_at: AwareDatetime; status: MeetingStatus
-    source_channel: SourceChannel; project_id: UUID | None; raw_object_key: str; raw_bytes: int
-    participant_count: int; action_item_count: int; decision_count: int; degraded: bool
-    created_at: AwareDatetime; updated_at: AwareDatetime; trace: Trace
-class MeetingMinutes(ApiModel):
-    meeting_id: UUID; revision: int; generated_at: AwareDatetime; degraded: bool
-    topics: list[TopicDraft]; decisions: list[DecisionDraft]; action_items: list[ActionItemDraft]
-    risks: list[RiskDraft]; open_questions: list[str]
-    content_fingerprint: str; algorithm_version: str = "minutes/v1"
-class ActionItemDraft(ApiModel):
-    draft_id: UUID; title: str; owner_suggestion: str | None; due_date: date | None
-    priority: Priority; confidence: float
-    evidence: str; evidence_offset: int               # 逐字来自原文，偏移为字符起点
-class DecisionDraft(ApiModel):
-    draft_id: UUID; title: str; rationale: str | None; decided_by: list[str] = []
-    evidence: str; evidence_offset: int; confidence: float; importance_suggestion: float
-class MinutesUpdateRequest(ApiModel):
-    revision: int                                     # 乐观锁，落后返回 60006
-    topics: list[TopicDraft] | None = None; decisions: list[DecisionDraft] | None = None
-    action_items: list[ActionItemDraft] | None = None
-    risks: list[RiskDraft] | None = None; open_questions: list[str] | None = None
-class ReviewItem(ApiModel):
-    target: Literal["action_item", "decision"]; draft_id: UUID
-    action: ReviewAction; patch: dict | None = None   # 仅 action=edit 有值
-class ConfirmSyncRequest(ApiModel):
-    revision: int; items: list[ReviewItem]            # 缺项视为未审，不默认 accept
-    create_tasks: bool = False; sync_to_plane: bool = False   # 二者至多一个为 True
-    write_memory: bool = False
-class DecisionDTO(ApiModel):
-    id: UUID; workspace_id: UUID; meeting_id: UUID; title: str; status: DecisionStatus
-    rationale: str | None; decided_by: list[str]; decided_at: AwareDatetime
-    memory_id: UUID | None; source_ref: SourceRef
-    created_at: AwareDatetime; updated_at: AwareDatetime
+```text
+frontend (M10) ──HTTP──► api/meetings.py ──► services/collab/   MeetingService / DecisionService
+                    ├── CollabRepository  M02，唯一 SQL 入口      ├── PlaneConnector   M08，§18.12
+                    ├── ObjectStorage     原件，本篇新增协议      ├── MemoryAdapter    M07，§18.12
+                    └── LLMProvider/Transcriber  M09              └── TaskDraftGateway M04，仅"转为任务"
 ```
 
-### 23.2.3 数据库表
+三条可断言的硬约束：① **未确认即零外部副作用**——`confirm_and_sync` 成功前不得出现 `integration.external_objects` 行、`memory.memory_items` 行或任何 Plane 请求；② **库内不存原文字节**——`collab.meetings` 只有 `raw_object_key`/`raw_sha256`/`raw_size_bytes`，`transcript_text` 是可从原件重建的规范化派生文本，同时是偏移的唯一基准；③ **证据可回溯**——`evidence[].quote` 必须恒等于 `transcript_text[start:end]`，越界或不等即实现缺陷。
 
-`collab.meetings`：
+## 23.2 数据结构
 
-| 字段 | 类型 | 说明 |
-|---|---|---|
-| `id` / `workspace_id` / `project_id` | UUID | PK / FK `core.workspaces`（索引） / FK `core.projects`（可空，建草案目标） |
-| `title` / `meeting_at` / `participants` | VARCHAR(200) / TIMESTAMPTZ / JSONB | 会议发生时间非上传时间；`participants` 只存显示名 |
-| `status` / `review_status` | VARCHAR(16) | `MeetingStatus`；`review_status` ∈ `pending`/`all_accepted`/`partial`/`all_rejected` |
-| `raw_object_key` / `raw_sha256` / `raw_bytes` | VARCHAR(512) / CHAR(64) / INTEGER | 正文只在对象存储；`raw_sha256` 与 `workspace_id` 联合唯一 |
-| `structured_payload` / `content_fingerprint` / `revision` | JSONB / CHAR(64) / INTEGER | 最近一次 `MeetingMinutes` 快照（回顾免重算）；去重指纹（§23.4.3）；乐观锁版本 |
-| `degraded` / `synced_external_id` / `created_at` / `updated_at` | BOOLEAN / VARCHAR(128) / TIMESTAMPTZ ×2 | 是否规则兜底；整场同步批次外部 ID；时间戳 |
+**23.2.1 枚举**：一律 `StrEnum`、一律小写字符串（§18.5），入库与出参同值，不做数值映射。
 
-`collab.action_items`：
+```python
+class MeetingStatus(StrEnum):        # uploaded → structured → reviewing → confirmed → synced | partial
+    UPLOADED = "uploaded"; STRUCTURED = "structured"; REVIEWING = "reviewing"
+    CONFIRMED = "confirmed"; SYNCED = "synced"; PARTIAL = "partial"
+class ActionItemStatus(StrEnum):     # proposed → accepted | rejected；accepted → synced
+    PROPOSED = "proposed"; ACCEPTED = "accepted"; REJECTED = "rejected"; SYNCED = "synced"
+class DecisionStatus(StrEnum):       # proposed → accepted | rejected；accepted → persisted
+    PROPOSED = "proposed"; ACCEPTED = "accepted"; REJECTED = "rejected"; PERSISTED = "persisted"
+class SourceChannel(StrEnum): FILE_UPLOAD = "file_upload"; PASTE_TEXT = "paste_text"; AUDIO_UPLOAD = "audio_upload"; API = "api"
+class ReviewAction(StrEnum): ACCEPT = "accept"; REJECT = "reject"; EDIT = "edit"   # edit 必须带 patch
+```
 
-| 字段 | 类型 | 说明 |
-|---|---|---|
-| `id` / `meeting_id` / `workspace_id` / `draft_id` | UUID ×4 | PK / FK `collab.meetings`（索引）/ 冗余索引，供跨会议检索；`draft_id` 与 `meeting_id` 联合唯一 |
-| `title` / `owner_suggestion` / `due_date` / `priority` | VARCHAR(200) / VARCHAR(100) / DATE / VARCHAR(12) | 负责人仅建议，不自动建成员；`priority` 复用 M04 四档 |
-| `evidence` / `evidence_offset` / `confidence` | TEXT / INTEGER / NUMERIC(4,3) | 原文引用、字符偏移、0—1 置信度 |
-| `status` / `task_draft_id` / `synced_external_id` / `created_at` / `updated_at` | VARCHAR(16) / UUID / VARCHAR(128) / TIMESTAMPTZ ×2 | `ActionItemStatus`；M04 草案 ID；Plane 任务 ID；时间戳 |
+**23.2.2 DTO**：全部继承 §18.5 的 `ApiModel`（出参 camelCase，入参兼容 snake_case 别名），落 `backend/app/services/collab/schemas.py`。
 
-`collab.decisions`：
+```python
+class Evidence(ApiModel):
+    segment_id: str; speaker: str | None = None; start: int = Field(ge=0); end: int = Field(gt=0)   # 字符偏移，左闭右开
+    quote: str = Field(min_length=1, max_length=500)      # 恒等于 transcript_text[start:end]
+class ActionItemDraft(ApiModel):
+    code: str; title: str = Field(min_length=1, max_length=300)   # code="A-1"，展示与引用都用它
+    owner_suggestion: str | None = None; owner_confirmed: bool = False   # False → UI 标"待补充"，不猜人
+    due_date: date | None = None; due_text: str | None = None; priority: Literal["P0","P1","P2","P3"] | None = None
+    evidence: list[Evidence] = []; confidence: float = Field(ge=0, le=1); low_confidence: bool = False
+class DecisionDraft(ApiModel):
+    code: str; statement: str = Field(min_length=1, max_length=1000)
+    rationale: str | None = None; alternatives: list[str] = []; impact_scope: Literal["high","medium","low"] = "low"
+    evidence: list[Evidence] = []; confidence: float = Field(ge=0, le=1)
+class MinutesTopic(ApiModel):
+    topic_id: str; title: str; summary: str; segment_ids: list[str] = []; evidence: list[Evidence] = []
+class MinutesRisk(ApiModel):
+    risk_id: str; statement: str; severity: Literal["high","medium","low"] = "medium"; evidence: list[Evidence] = []
+class OpenQuestion(ApiModel):
+    question_id: str; question: str; owner_suggestion: str | None = None; evidence: list[Evidence] = []
+class MeetingMinutes(ApiModel):
+    version: int = Field(ge=1); degraded: bool = False; summary: list[str] = []   # version 即乐观锁；summary 为首屏 4—6 条
+    topics: list[MinutesTopic] = []; decisions: list[DecisionDraft] = []
+    action_items: list[ActionItemDraft] = []; risks: list[MinutesRisk] = []
+    open_questions: list[OpenQuestion] = []; trace: Trace
+class MeetingCreateRequest(ApiModel):
+    title: str = Field(min_length=1, max_length=200); project_id: UUID | None = None
+    occurred_at: datetime | None = None; source_channel: SourceChannel = SourceChannel.FILE_UPLOAD
+    content_text: str | None = None; language: str = "zh"; replace_existing: bool = False   # content_text 与文件二选一
+class MeetingDTO(ApiModel):
+    id: UUID; workspace_id: UUID; project_id: UUID | None; title: str; occurred_at: datetime | None
+    source_channel: SourceChannel; status: MeetingStatus; minutes: MeetingMinutes | None = None
+    minutes_version: int = Field(ge=1); raw: dict          # {objectKey,contentType,sizeBytes,sha256}
+    transcript_truncated: bool = False; degraded: bool = False; sync_summary: dict | None = None
+    created_at: datetime; updated_at: datetime; trace: Trace
+class MinutesUpdateRequest(ApiModel):
+    minutes_version: int = Field(ge=1)                     # 不符 → 60004
+    summary: list[str] | None = None; topics: list[MinutesTopic] | None = None
+    action_items: list[ActionItemDraft] | None = None      # 只能改 proposed 条目
+    decisions: list[DecisionDraft] | None = None; comment: str | None = None
+class ActionItemReview(ApiModel):
+    code: str; action: ReviewAction; patch: ActionItemPatch | None = None
+    sync_to_plane: bool = False; to_task_draft: bool = False   # 互斥，同为真 → 60006
+class DecisionReview(ApiModel):
+    code: str; action: ReviewAction; patch: DecisionPatch | None = None; to_memory: bool = True
+class ConfirmSyncRequest(ApiModel):
+    minutes_version: int = Field(ge=1); comment: str | None = None
+    action_items: list[ActionItemReview] = []; decisions: list[DecisionReview] = []
+class ConfirmSyncResult(ApiModel):
+    meeting_id: UUID; status: MeetingStatus; counts: dict[str, int]; idempotent_replay: bool = False
+    plane_created: list[dict] = []; memory_persisted: list[dict] = []; task_drafts: list[dict] = []   # [{code,external_id}] 等
+    failed: list[dict] = []                               # [{code,stage,error_code,retryable}]
+    trace: Trace
+class DecisionDTO(ApiModel):
+    id: UUID; code: str; meeting_id: UUID; meeting_title: str; statement: str
+    rationale: str | None; alternatives: list[str]; impact_scope: str; confidence: float
+    review_status: DecisionStatus; memory_item_id: UUID | None; memory_sync_state: str
+    occurred_at: datetime | None; trace: Trace
+class DiscussionSearchRequest(ApiModel):                   # GET 的查询参数模型，非请求体
+    q: str = Field(min_length=2, max_length=200); project_id: UUID | None = None
+    date_from: date | None = None; date_to: date | None = None; include_decisions: bool = True
+    dimensions: list[Literal["meeting_title","minutes","decision"]] = ["meeting_title","minutes","decision"]
+    limit: int = Field(default=10, ge=1, le=50)
+class DiscussionSearchResult(ApiModel):
+    query: str; total: int; permission_limited: int = 0; scan_truncated: bool = False
+    items: list[dict] = []                                 # [{meetingId,title,occurredAt,relevance,matchedDimensions,snippet,decisions}]
+    degraded: bool = False; took_ms: int; trace: Trace
+```
 
-| 字段 | 类型 | 说明 |
-|---|---|---|
-| `id` / `meeting_id` / `workspace_id` / `draft_id` | UUID ×4 | PK / FK `collab.meetings`（索引）/ 冗余索引；`draft_id` 与 `meeting_id` 联合唯一 |
-| `title` / `rationale` / `decided_by` / `decided_at` | VARCHAR(200) / TEXT / JSONB / TIMESTAMPTZ | `decided_at` 取 `meeting_at` |
-| `evidence` / `evidence_offset` / `confidence` | TEXT / INTEGER / NUMERIC(4,3) | 原文引用、字符偏移、0—1 置信度 |
-| `status` / `review_status` / `memory_id` | VARCHAR(16) / VARCHAR(16) / UUID | `DecisionStatus`；逐项审核标记；写记忆后的记忆 ID |
-| `synced_external_id` / `created_at` / `updated_at` | VARCHAR(128) / TIMESTAMPTZ / TIMESTAMPTZ | 决策落 Plane issue 时的外部 ID；时间戳 |
+**23.2.3 数据库表**：三表属 `collab` schema（[09 §9.7](09-database.md)），本机 SQLite 由 `schema_translate_map` 映射到无 schema（§18.7.3），表名须全局唯一；会议用 `status`、条目用 `review_status` 单列表述状态，不维护双列以免漂移，软删除走 [09 §9.6](09-database.md) 的 `deleted_at`。
 
-> 三表在 SQLite 方言下映射为无 Schema 同名表（§18.7.3）；字段名以本篇为准，类型细节见 09。
+```text
+collab.meetings
+  id uuid PK · workspace_id uuid FK core.workspaces NOT NULL · project_id uuid FK core.projects NULL
+  title varchar(200) · occurred_at timestamptz NULL · source_channel varchar(24) · status varchar(16) DEFAULT 'uploaded'
+  raw_object_key varchar(512) NOT NULL · raw_content_type varchar(120) · raw_size_bytes bigint NOT NULL
+  raw_sha256 char(64) · raw_fingerprint char(32)          -- 规范化全文 sha256 前 32 位
+  transcript_text text NULL · transcript_truncated boolean DEFAULT false · minutes_version int DEFAULT 1
+  structured_payload jsonb NULL · sync_summary jsonb NULL · degraded boolean DEFAULT false
+  created_by uuid FK core.users NOT NULL · created_at / updated_at timestamptz NOT NULL · 索引 (workspace_id, occurred_at DESC) · (workspace_id, status) · PG 另加 GIN(structured_payload)
+collab.action_items
+  id uuid PK · meeting_id uuid FK collab.meetings ON DELETE CASCADE · workspace_id uuid NOT NULL
+  code varchar(16) · title varchar(300) · owner_suggestion varchar(64) NULL · owner_user_id uuid FK core.users NULL
+  due_date date NULL · due_text varchar(64) NULL · priority varchar(8) NULL · edited boolean DEFAULT false
+  evidence jsonb NOT NULL · confidence numeric(5,4) CHECK (0..1) · low_confidence boolean DEFAULT false
+  item_fingerprint char(16) · review_status varchar(16) DEFAULT 'proposed'   -- ActionItemStatus
+  synced_external_id varchar(64) NULL · synced_at timestamptz NULL · task_draft_id uuid NULL · created_at / updated_at timestamptz
+  UNIQUE (meeting_id, code) · UNIQUE (meeting_id, item_fingerprint)
+collab.decisions
+  id uuid PK · meeting_id uuid FK collab.meetings · workspace_id uuid NOT NULL · code varchar(16) NOT NULL
+  statement varchar(1000) · rationale text NULL · alternatives jsonb NULL · evidence jsonb NOT NULL
+  confidence numeric(5,4) · impact_scope varchar(16) DEFAULT 'low' · item_fingerprint char(16)
+  review_status varchar(16) DEFAULT 'proposed' · memory_item_id uuid NULL · memory_sync_state varchar(16) DEFAULT 'pending' · created_at / updated_at timestamptz
+  UNIQUE (meeting_id, code) · UNIQUE (meeting_id, item_fingerprint)
+```
+
 ## 23.3 函数接口
-
-服务层只依赖 §18.12 的三个 `Protocol` 与注入的 Repository，`Page[T]` 为 `{items,total,page,page_size}`。
 
 ```python
 class MeetingService:
-    async def create(self, *, workspace_id: UUID, actor: Actor,
-                     req: MeetingCreateRequest) -> MeetingDTO: ...
+    def __init__(self, *, repo: CollabRepository, storage: ObjectStorage, llm: LLMProvider,
+                 memory: MemoryAdapter, plane: PlaneConnector, tasks: TaskDraftGateway,
+                 clock: Clock, config: CollabConfig) -> None: ...
+    async def create(self, *, workspace_id: UUID, actor_id: UUID,
+                     payload: MeetingCreateRequest, upload: UploadFile | None) -> MeetingDTO: ...
+        # 落原件 → 规范化 → 建行（status=uploaded）；原件写失败整笔回滚，不留半成品
     async def get(self, *, workspace_id: UUID, meeting_id: UUID) -> MeetingDTO: ...
-    async def list(self, *, workspace_id: UUID, status: MeetingStatus | None = None,
-                   project_id: UUID | None = None, page: int = 1, page_size: int = 20,
-                   sort: str = "-meeting_at") -> Page[MeetingDTO]: ...
+    async def list(self, *, workspace_id: UUID, query: MeetingListQuery,
+                   page: int = 1, page_size: int = 20) -> Page[MeetingDTO]: ...
     async def generate_minutes(self, *, workspace_id: UUID, meeting_id: UUID,
-                               force: bool = False) -> MeetingMinutes: ...
+                               force: bool = False) -> MeetingDTO: ...
+        # 幂等：raw_fingerprint 未变且已有结果 → 直接返回，LLM 调用 0 次
     async def update_minutes(self, *, workspace_id: UUID, meeting_id: UUID,
-                             req: MinutesUpdateRequest) -> MeetingMinutes: ...
+                             payload: MinutesUpdateRequest) -> MeetingDTO: ...   # 乐观锁 minutes_version
     async def confirm_and_sync(self, *, workspace_id: UUID, meeting_id: UUID,
-                               req: ConfirmSyncRequest,
-                               idempotency_key: str) -> ConfirmSyncResult: ...
-    async def search_discussions(self, *, workspace_id: UUID, query: str,
-                                 project_id: UUID | None = None,
-                                 limit: int = 20) -> Page[DiscussionHit]: ...
+                               payload: ConfirmSyncRequest, idempotency_key: str) -> ConfirmSyncResult: ...
+        # 逐项处置 → 本地事务落状态 → 事务外做外部写入（saga）→ 回写逐项结果
+    async def search_discussions(self, *, workspace_id: UUID, viewer_id: UUID,
+                                 request: DiscussionSearchRequest) -> DiscussionSearchResult: ...
+
 class DecisionService:
-    async def list(self, *, workspace_id: UUID, meeting_id: UUID | None = None,
-                   status: DecisionStatus | None = None, page: int = 1,
-                   page_size: int = 20) -> Page[DecisionDTO]: ...
+    def __init__(self, *, repo: CollabRepository) -> None: ...
+    async def list(self, *, workspace_id: UUID, query: DecisionListQuery,
+                   page: int = 1, page_size: int = 20) -> Page[DecisionDTO]: ...
 ```
 
-`ConfirmSyncResult = {meeting_id, status, accepted, rejected, edited, task_draft_ids[], memory_ids[], failures[]}`，`failures[]` 每项 `{draft_id, target, code, message}`。
+`MeetingListQuery` 排序白名单 `occurred_at / created_at / title / status`，`DecisionListQuery` 为 `occurred_at / confidence / created_at`；非白名单字段按 §18.4.5 返回 `10001`，分页统一 `{items, total, page, page_size}`。
 
 | 方法 | 路径 | 入参 | 出参 | 错误码 |
 |---|---|---|---|---|
-| POST | `/api/v1/meetings` | `MeetingCreateRequest` | `MeetingDTO` | `10001` `10012` `60001` `60002` |
-| GET | `/api/v1/meetings` | `status`、`project_id`、`page`、`page_size`、`sort` | `Page[MeetingDTO]` | `10001` `10003` |
-| GET | `/api/v1/meetings/{id}` | 路径 `id` | `MeetingDTO` + 最新 `MeetingMinutes` | `10004` |
-| POST | `/api/v1/meetings/{id}/minutes` | `{force: bool}` | `MeetingMinutes` | `60001` `60003` `60004` |
-| PATCH | `/api/v1/meetings/{id}/minutes` | `MinutesUpdateRequest` | `MeetingMinutes` | `60005` `60006` `60007` |
-| POST | `/api/v1/meetings/{id}/confirm-sync` | `ConfirmSyncRequest` + `Idempotency-Key` | `ConfirmSyncResult` | `60006` `60008` `60009` `60010` |
-| GET | `/api/v1/decisions` | `meeting_id`、`status`、分页 | `Page[DecisionDTO]` | `10001` `10004` |
-| GET | `/api/v1/discussions/search` | `q`、`limit`、`project_id` | `Page[DiscussionHit]` | `60011` |
+| POST | `/api/v1/meetings` | `multipart/form-data`：`file` 或 `content_text`、`title`、`project_id`、`occurred_at`、`source_channel`、`replace_existing` | `201` `MeetingDTO`（`status=uploaded`） | `10011` `10012` `10003` `60001` `60002` `60003` `60011` |
+| GET | `/api/v1/meetings` | `project_id`、`status`、`date_from`、`date_to`、`keyword`、`page`、`page_size`、`sort` | `200` `Page[MeetingDTO]`（不含 `minutes` 正文） | `10001` `10003` `10011` |
+| GET | `/api/v1/meetings/{id}` | 路径 `id`，可选 `include=minutes` | `200` `MeetingDTO`（含 `minutes`） | `10003` `10004` `10011` |
+| POST | `/api/v1/meetings/{id}/minutes` | `force?: bool`（默认 false），必带 `Idempotency-Key` | `200` `MeetingDTO`（`status=structured`） | `10008` `10010` `60005` `60007` `60012` |
+| PATCH | `/api/v1/meetings/{id}/minutes` | `MinutesUpdateRequest` | `200` `MeetingDTO` | `10001` `10010` `60004` `60005` |
+| POST | `/api/v1/meetings/{id}/confirm-sync` | `ConfirmSyncRequest`，必带 `Idempotency-Key` | `200` `ConfirmSyncResult` | `10005` `10010` `60005` `60006` `60007` `60008` `60009` |
+| GET | `/api/v1/decisions` | `project_id`、`meeting_id`、`review_status`、`impact_scope`、`memory_sync_state`、`page`、`page_size`、`sort` | `200` `Page[DecisionDTO]` | `10001` `10003` `10011` |
+| GET | `/api/v1/discussions/search` | 查询参数即 `DiscussionSearchRequest`（`q`、`project_id`、`date_from`、`date_to`、`dimensions`、`include_decisions`、`limit`） | `200` `DiscussionSearchResult` | `10001` `10011` `60010` |
+
+- **检索端点选 `GET /api/v1/discussions/search`**，不选 `POST /meetings/{id}/search`：检索语义是「在本 Workspace 的历史讨论里找」，范围本来就跨会议，挂在单个会议资源下会把「一次会议内查找」和「历史找会议」混成一个接口；GET 无副作用、可缓存可分享，符合 §18.4.5 的显式查询参数约定。单次会议内查找由前端在 `minutes` 上本地过滤，不新增接口。
+- `POST /meetings` 的文件与 `content_text` 互斥；`source_channel` 缺省由入参推导（有文件按扩展名判 `file_upload`/`audio_upload`，否则 `paste_text`）。两个写接口强制 `Idempotency-Key`：同键同载荷返回首次结果并置 `idempotent_replay=true`，同键异载荷返回 `10005`。
+- `GET /api/v1/decisions` 与 `GET /api/v1/discussions/search` 是对 [10 API 契约](10-api.md) 分组表的补充端点，代码落在 `services/collab/` 与 `api/meetings.py`（§18.9 任务 E），不新增目录归属。
+
 ## 23.4 算法与规则
 
-### 23.4.1 切分与四类信号
+**切分与偏移**：① 换行切段，`\r\n`/`\r` 统一为 `\n`，去 BOM，行首尾空白裁剪，保留原始字符偏移；② 说话人：行匹配 `^(?P<spk>[^\s:：]{1,12})[:：]\s*` 则 `speaker=spk`，正文从冒号后开始；③ 时间戳：行首 `^\[?(?P<ts>\d{1,2}:\d{2}(:\d{2})?)\]?\s+` 剥离并记入 `segment.ts`，不参与语义；④ 句切：段内按 `。！？；!?;` 断句，单句超 500 字符按逗号再切、仍超则硬切，保证 `quote` ≤ 500 字符；⑤ 偏移为 Python `str` 索引（UTF-8 字符而非字节），左闭右开，指向 `transcript_text`；无说话人标签的纯文本按空行与句末标点切句。
 
-1. 切分顺序：行首时间戳（`[00:12:03]` / `00:12`）→ 空行段落 → 说话人前缀（`张三:` / `张三：`）；三级都无时按句号、问号切句。
-2. 单块 ≤800 字符（超出按句二切，相邻块重叠 80 字符，保证证据不被切断）；每块独立过四类信号，命中记 `(类型, 起始偏移, 结束偏移)`，`evidence` 取命中句原文。
+**四类信号**：词典命中与句式命中等价计 1 次；同一句可同时产出决策与 Action Item（「就这么定，我明天发排期」→ `D-2` + `A-3`）。
 
-| 信号 | 词典与句式（大小写不敏感） | 产出 |
+| 类别 | 词典 | 句式正则示例 |
 |---|---|---|
-| 决定 / 结论 | 决定、定了、拍板、结论、通过、就按…来、采用；句式「(我们\|团队)(决定\|确定)…」「结论是…」 | `decisions[]` |
-| 待办 / 行动 | 待办、行动项、跟进、负责、落实、下周一前、截止；句式「X 负责 Y」「在 DDL 前完成…」 | `action_items[]` |
-| 风险 / 阻塞 | 风险、阻塞、卡住、担心、可能延期、依赖…未就绪、人手不够 | `risks[]` |
-| 未决问题 | 待定、还需确认、再议、TBD、悬而未决、下次讨论 | `open_questions[]` |
+| 决定/结论 | 决定、定了、拍板、结论、就按、统一、同意、通过、顺延 | `(?:就这么\|那就)?定了`、`同意(?P<what>.{2,40})`、`建议(?:先\|就)?(?P<act>.{4,60})` |
+| 待办/行动 | 我来、我会、我负责、跟进、更新、输出、给出、确认下 | `(?:我\|咱)(?:来\|会\|去)(?P<act>.{4,60})`、`(?P<act>.{4,60})(?:明天\|周[一二三四五六日]\|下周)前` |
+| 风险/阻塞 | 风险、阻塞、卡住、卡了、延迟、延期、来不及、依赖、审批 | `(?:被\|卡在)(?P<what>.{2,30})`、`(?:可能\|会)(?:延期\|延后\|来不及)` |
+| 未决问题 | 要不要、是否、待定、未定、还需确认、看情况、后面再说 | `(?:要不要\|是否\|需不需要)(?P<q>.{2,60})`、`(?P<q>.{2,60})(?:待定\|还没定\|再议)` |
 
-同一块命中多类时按上表优先级各产一条，不合并；同块同类只产一条，取首个命中句为 `evidence`。
-### 23.4.2 置信度
+抑制与归一化（按序执行，保证同一输入结果唯一）：疑问句（`？` 结尾或命中「要不要/是否」）只产未决问题、不产待办；否定词（「不做了/不用/取消」）不产待办，命中决定词时产决策；完成汇报（「已完成/已经好了」）不产待办，避免把进展陈述变成新待办；同一 `(类别, 归一化文本)` 只产一条。归一化去标点、去语气词（吧/呢/啊/一下/那边/的话）、压缩空白、英文转小写，`title` 取归一化文本前 60 字符，`quote` 永远保留原文。
 
-`confidence = clamp(0.35·dict_hit + 0.30·pattern + 0.20·actor_hint + 0.15·llm_self, 0, 1)`
+**置信度**（两式均四舍五入保留 4 位小数）：`action_item.confidence = 0.35*S + 0.25*R + 0.20*D + 0.12*E + 0.08*P`；`decision.confidence = 0.40*S + 0.25*C + 0.20*E + 0.15*R`。
 
-`dict_hit`：仅词典命中 `0.5`，词典 + 句式同时命中 `1.0`。`pattern`：有执行者且有动作动词 `1.0`，只有动作 `0.6`，只有名词短语 `0.3`。`actor_hint`：块内说话人出现在 `participants` 且匹配负责人候选 `1.0`，否则 `0.4`。`llm_self` 取模型自评，规则兜底时固定 `0.0`。低于 `ACTION_ITEM_CONFIDENCE_THRESHOLD` 的条目**不进入** `action_items[]`，只作为 `topics[]` 的附注保留。
-### 23.4.3 重复生成与内容指纹
+| 项 | 取值 |
+|---|---|
+| `S` 信号强度 | 强祈使或明确承接 1.0；弱承诺（尽量/看看/到时候）0.6；仅名词性提及 0.2 |
+| `R` 责任人 | 明确人名或自称承接 1.0；「大家/后续/相关同学」0.5；无 0 |
+| `D` 截止 | 明确日期或可解析相对日 1.0；模糊（下周/尽快）0.5；无 0 |
+| `E` 证据 | 句级切片且偏移可回溯 1.0；仅段落级 0.5 |
+| `P` 说话人 | 转写带说话人标签 1.0；纯文本无标签 0 |
+| `C` 共识 | 提案后 2 轮内他人明确同意 1.0；仅提案人单方 0.5 |
+| `R'` 理由 | 出现「因为/由于/考虑到/否则」1.0，否则 0 |
 
-`content_fingerprint = sha256(raw_sha256 + algorithm_version + Σ排序后的 topics.title)`。同 `workspace_id` 下指纹已存在且 `force=false`：直接返回 `structured_payload`，响应标 `deduplicated=true`，不再调用 LLM。`force=true` 时重新生成，`revision+1`，旧快照覆盖但保留审计日志。
-### 23.4.4 Action Item 与任务的边界
+阈值 `ACTION_ITEM_CONFIDENCE_THRESHOLD`（默认 `0.6`）与常量 `DECISION_MIN_CONFIDENCE = 0.65`；低于阈值不丢弃，而是 `low_confidence=true` 且前端默认不勾选（原型 `A-5` 的形态），宁可露出也不误删。
 
-M06 只产 `ActionItemDraft`。仅当 `create_tasks=true` 且该项 `accept` 时，才调用 M04 暴露的组合服务 `TaskDraftPort.create_from_action_item` 建任务草案（不 import M04 私有函数，§18.3 规则 6）。`sync_to_plane=true` 时走 `PlaneConnector.create_tasks`，`external_key` 用 `f"meeting:{meeting_id}:{draft_id}"` 保证幂等。两者同时为 `true` 返回 `10001`。
-### 23.4.5 决策 → 记忆
+**Action Item 与任务的边界**：Action Item 只承诺「会上有人说了要做」，不承诺拆解、估算、排期、优先级计算——那些是 M04 的职责（[04 §4.6](04-task-engine.md)）。
 
-`memory_type="decision"`；`content = title + "\n" + (rationale or "")`；`importance = clamp(0.6·importance_suggestion + 0.4·scope, 0.1, 1.0)`，`scope` 为会议挂项目的 `0.8`、未挂项目的 `0.4`；`confidence = draft.confidence`；`source = {type:"meeting", id:meeting_id, label:meeting.title}`；`metadata` 带 `decision_id`、`decided_at`、`evidence_offset`。写记忆失败置 `record_failed` 并记录 `failures[]`，不回滚会议已确认状态。
-### 23.4.6 历史检索
+| 场景 | 用户动作 | 系统行为 |
+|---|---|---|
+| 1 | 只 accept（两个转交标志皆 false） | 条目置 `accepted`，零外部写入 |
+| 2 | accept + `sync_to_plane=true` | 调 `PlaneConnector.create_tasks`，`external_key="m06:{meeting_id}:{code}"`，回填 `synced_external_id`，条目置 `synced` |
+| 3 | accept + `to_task_draft=true` | 调 M04 `TaskDraftGateway.create_draft(source=SourceRef("action_item", id))`，`draft_id` 存 `task_draft_id`；**不写 Plane**，任务草案在任务页二次确认后才写（双层确认） |
+| 4 | 两个标志同时为真 | 拒绝，返回 `60006` |
 
-范围硬性限定 `workspace_id` 相同且当前角色可读；合并两路结果：`MemoryAdapter.search(memory_types=["decision"])` 与 `meetings.title` / 纪要 `topics` 的全文匹配。得分 `score = 0.6·相关度 + 0.3·时间衰减 + 0.1·同项目加权`，时间衰减半衰期 90 天。按 `score` 降序截断 `limit`（默认 20，最大 100），每项带 `source_ref` 与 `degraded`；无结果返回空数组，不编造。
+例：会上「王芳：我来更新排期，明天给出新的截止日期」→ `A-1`（`owner_suggestion="王芳"`、`due_text="明天"`、`owner_confirmed=false`）。用户 accept 且勾「转为任务」→ 产出任务草案，任务页显示「由会议 A-1 转来」，负责人为建议值需人工确认；若只勾「同步到 Plane」→ 直接建一条 Plane 任务，不经过 M04。
+
+**重复生成与去重**：`raw_fingerprint = sha256(normalize(transcript_text))[:32]`；`item_fingerprint = sha256(normalize(title) + "|" + (owner_suggestion or "") + "|" + (due_text or ""))[:16]`。
+
+- `generate_minutes(force=false)` 且 `raw_fingerprint` 与库内一致 → 返回已存结果，LLM 调用 0 次（可断言），`trace.data_quality.notes` 追加 `deduplicated`。
+- `force=true` 仍去重，只刷新 `proposed` 条目的 `evidence`/`confidence`；`accepted`/`rejected`/`synced`/`persisted` 一律跳过，人工结论不被覆盖。
+- 新条目编号取当前最大数字 +1，已删除编号不复用，保证 `A-1` 永远指向同一条记录；去重范围限于同一 `meeting_id`，跨会议的同类待办是两件事。
+
+**决策到记忆的映射**（[07 §7.3](07-memory.md)）：
+
+| 字段 | 取值 |
+|---|---|
+| `memory_type` | `"decision"` |
+| `content` | `statement`；`rationale` 非空追加 `"\n理由：" + rationale`；`alternatives` 非空追加 `"\n备选：" + "；".join(alternatives)` |
+| `importance` | `impact_scope=high` → `0.9`；`medium` → `0.75`；`low` → `0.5` |
+| `confidence` | `collab.decisions.confidence` 原值 |
+| `source` | `SourceRef(type="meeting", id=meeting_id, label=meeting_title)`；`project_id` 取会议所属项目 |
+| `metadata` | `{decision_id, decision_code, meeting_id, workspace_id, impact_scope, confirmed_at, algorithm_version}` |
+
+`impact_scope` 按决策文本顺序命中：`high` = 发布范围/延期/架构/技术选型/预算/合规/对外承诺；`medium` = 排期/优先级/接口/流程/分工；其余 `low`。写入纪律：仅当 `memory_item_id IS NULL` 且 `review_status='accepted'` 才调 `MemoryAdapter.add`；抛 `MemoryUnavailableError` 时决策留 `accepted`、`memory_sync_state='failed'`、`failed[]` 记 `60009`，不回滚 Plane 侧已成功写入；重放只重试失败阶段。M07 自身还有去重与冲突检测，属双保险而非重复逻辑。
+
+**历史讨论检索**：基础分 `meeting_title` 3.0、`decision` 2.5、`minutes`（topics 标题与摘要）2.0、`action_item` 1.5、`open_question` 1.0；`factor` 为精确短语（不区分大小写子串）1.0、分词全命中 0.7、部分命中 0.4；`relevance = max(base × factor) + 0.1 × 其他维度命中数`，保留 4 位小数，排序 `relevance desc → occurred_at desc（空值用 created_at）→ meeting_id asc`。边界：`q` 长度 `<2` 或 `>200` → `60010`；按 `occurred_at desc` 最多扫 500 条会议，超出置 `scan_truncated=true`；`limit` 默认 10 上限 50；`snippet` ≤ 200 字符（命中词两侧各 60 字符，越界用 `…`，不切断 UTF-8 字符）；只回前 2 个命中维度。权限上先按 `workspace_id` + 可见 `project_id` 过滤再打分，被剔除的命中数计入 `permission_limited`，绝不因命中为 0 暴露其他 Workspace 的存在。检索不调 LLM；可选调 `MemoryAdapter.search(memory_types=["decision"])` 作为附加条目（`source="memory"`），不参与排序，`degraded` 原样透传。
+
 ## 23.5 状态机
 
-| 当前状态 | 事件 | 目标状态 | 副作用 |
-|---|---|---|---|
-| `uploaded` | `generate_minutes` 成功 | `structured` | 写 `structured_payload`、`content_fingerprint` |
-| `uploaded` | `generate_minutes` 抛 `LLMUnavailableError` 但有规则兜底 | `structured` | `degraded=true`，`degraded_reason=llm_unavailable` |
-| `uploaded` | 原文无法解析、规则兜底也不可用 | `failed` | 记 `error_code`，允许 `force` 重试 |
-| `structured` | 首次 `PATCH minutes` 或进入审核 | `reviewing` | `review_status=pending` |
-| `reviewing` | 全部条目 `accept` | `confirmed` | 允许产生外部副作用 |
-| `reviewing` | 部分 `accept`、部分 `reject` | `partial` | 只同步 accept 项，`review_status=partial` |
-| `reviewing` | 全部 `reject` | `partial` | 无外部副作用，`review_status=all_rejected` |
-| `confirmed` / `partial` | 同步动作全部结束 | `synced` | 写 `synced_external_id`、`memory_id`；同 `revision` + `Idempotency-Key` 重放直接返回首次结果（§23.9） |
+主干 `uploaded → structured → reviewing → confirmed → synced`；任一外部写入失败进入 `partial`，重试收敛回 `synced`。`structured` 可跳过 `reviewing` 直达 `confirmed`（用户看完生成结果直接确认）。
 
-Action Item：`proposed → accepted | rejected | edited`，`accepted → synced | sync_failed`，`sync_failed → synced` 可重试，`rejected` 为终态。非法迁移统一 `10010`；已是 `confirmed`/`synced` 再提交 `confirm-sync` 返回 `60008`；`revision` 落后返回 `60006`。
+| 当前 | 事件 | 目标 | 判定 |
+|---|---|---|---|
+| `uploaded` | 生成成功（AI 或规则兜底） | `structured` | `structured_payload` 落库，`minutes_version=1` |
+| `structured`/`reviewing` | 保存纪要修改且改到正文 | `reviewing` | 纯查看不迁移 |
+| `structured`/`reviewing` | 确认同步，全部 accept/edit 且写入成功 | `synced` | `sync_summary.failed` 为空且无 `rejected` |
+| `structured`/`reviewing` | 确认同步，存在 reject 或写入失败 | `partial` | 失败项仍 `accepted`，可重试 |
+| `confirmed`/`partial` | 重试确认同步 | `synced` 或 `partial` | 已同步项跳过，不重复建 |
+| 任意 | 原件或算法不可用 | 原状态不变 | 返回 `60001`/`60012`，不留半成品 |
+
+条目：Action Item 为 `proposed → accepted | rejected`，`accepted → synced`（仅 Plane 写入成功，失败自留可重试）；决策为 `proposed → accepted | rejected`，`accepted → persisted`（仅记忆写入成功，失败留 `accepted` + `memory_sync_state=failed`）。非法迁移一律 `10010` 且零外部副作用：`uploaded` 直接 `confirm_and_sync`、`confirmed` 之后 `update_minutes`（纪要冻结，修正走新建会议并在标题注明「修订」）、`synced` 之后再次 `confirm_and_sync`（同 `Idempotency-Key` 的幂等重放不受此限）、`rejected` 或 `proposed` 直接转 `synced`（内部调用同样拒绝，防绕过复核）。
+
 ## 23.6 依赖与配置
 
-| 依赖 | 协议（§18.12） | 用途 |
+| 依赖 | 来源 | 用途与边界 |
 |---|---|---|
-| `LLMProvider` | `complete(purpose='meeting_minutes')` | 纪要结构化；失败抛 `LLMUnavailableError` 触发规则兜底 |
-| `MemoryAdapter` | `write` / `search` | 决策写记忆、历史检索 |
-| `PlaneConnector` | `create_tasks` | accept 的 Action Item 同步 Plane |
-| `ObjectStorage` | `put_object` / `get_object` / `delete_object` | 原始记录存取 |
-| `Clock` | `now()` | `meeting_at` 补全、保留期计算，测试用 `FixedClock` |
+| `CollabRepository` | M02 | `collab.*` 读写，唯一 SQL 入口，`Session` 不出 repository |
+| `ObjectStorage` | 本篇新增协议 | `put`/`get`/`head`/`delete` 原件；不可用则拒绝建会议 |
+| `LLMProvider` | [§18.12](18-detailed-design.md) | `complete(purpose=MINUTES_MODEL_PURPOSE, json_schema=...)`；不可用走规则兜底 |
+| `Transcriber` | M09 可选能力 | 音频 → 转写文本；不可用 `60003` |
+| `PlaneConnector` | [§18.12](18-detailed-design.md) | `create_tasks(drafts=[TaskWriteDTO(external_key=...)])`，不直连 Plane HTTP |
+| `MemoryAdapter` | [§18.12](18-detailed-design.md) | `add(memory_type="decision", source=SourceRef(...))`，不调 M07 私有函数 |
+| `TaskDraftGateway` | M04 窄接口 | 仅「转为任务」用，不写 Plane、不拆解 |
 
-| 配置项 | 默认值 | 说明 |
+`Clock` 由 M00 注入，一次请求取一次 `now()`，禁止 `datetime.now()`。`ObjectStorage` 与 `TaskDraftGateway` 由本模块自持，不新增也不修改 §18.12 的三条签名；`TaskDraftGateway` 签名以 M04 侧文档为准。
+
+| 配置项 | 默认值 | 作用 |
 |---|---|---|
-| `MAX_UPLOAD_MB` | `10` | 原始记录大小上限，超出 `60004` |
-| `ALLOWED_UPLOAD_TYPES` | `txt,md,vtt,srt,json` | 允许的原文类型，超出 `60002` |
-| `ACTION_ITEM_CONFIDENCE_THRESHOLD` | `0.55` | 低于此值的抽取不进 `action_items[]` |
-| `RAW_RECORD_RETENTION_DAYS` | `180` | 对象保留天数，到期删对象、留指纹与纪要 |
+| `MINUTES_MODEL_PURPOSE` | `meeting_minutes` | 传给 `LLMProvider.complete` 的 `purpose` |
+| `MAX_UPLOAD_MB` | `200` | 单文件上限，超出 `10012` |
+| `ALLOWED_UPLOAD_TYPES` | `.txt,.md,.docx,.mp3,.m4a` | 扩展名白名单，不匹配 `10012` |
+| `ACTION_ITEM_CONFIDENCE_THRESHOLD` | `0.6` | 低于此值标 `low_confidence` |
+| `RAW_RECORD_RETENTION_DAYS` | `180` | 原件保留天数，到期删对象、库内行与纪要保留 |
+| `MINUTES_MAX_TRANSCRIPT_CHARS` | `200000` | 转写文本上限，超出按句边界截断 |
+
 ## 23.7 降级与错误
 
-| 错误码 | 场景 | HTTP | 处理 |
+| 依赖不可用 | 表现 | 处理 | 可观测 |
 |---|---|---|---|
-| `60001` | 会议不存在或不属于当前 Workspace | 404 | 不区分「不存在 / 无权限」，避免探测 |
-| `60002` | 原文类型不在 `ALLOWED_UPLOAD_TYPES` | 415 | 返回允许类型，不落存储 |
-| `60003` | 对象存储不可用、原文读取失败 | 503 | 拒绝创建或拒绝生成，不落半成品记录 |
-| `60004` | 原文超过 `MAX_UPLOAD_MB` | 413 | `Content-Length` 与流式累计双重校验 |
-| `60005` | 纪要未生成（无 `structured_payload`） | 409 | 提示先调用 `POST /minutes` |
-| `60006` | 纪要 `revision` 落后 | 409 | 返回当前 `revision` 与 `updated_at`，前端重拉 |
-| `60008` | 重复确认（已 `confirmed`/`synced`） | 409 | 同 `Idempotency-Key` 返回首次结果，否则拒绝 |
-| `60009` | 逐项确认引用了不存在的 `draft_id` | 422 | 整批原子不生效，列出缺失 `draft_id` |
-| `60011` | 检索 `query` 为空或长于 500 字符 | 422 | 不调用记忆检索，直接拒绝 |
+| `LLMProvider` | `LLMUnavailableError` | 走规则化结构（词典抽取 + 分段摘要），五块照常产出 | `degraded=true`，notes 含 `llm_unavailable`，纪要仍可确认 |
+| `Transcriber` | 无转写能力 | 音频会议拒绝创建，提示上传转写文本 | `60003`（503） |
+| `ObjectStorage` | 读写失败 | 拒绝创建会议（宁可不建也不丢原件） | `60001`（503） |
+| `PlaneConnector` | 超时或 5xx | 条目留 `accepted`，`failed[]` 记 `60008`，可重试 | `partial` + `sync_summary.failed` |
+| `MemoryAdapter` | 超时或 5xx | 决策留 `accepted`，`memory_sync_state=failed` | `60009`，不阻塞 Plane 侧结果 |
 
-- **降级口径**：LLM 不可用时不报错，返回规则结构化纪要并标 `degraded=true`、`degraded_reason='llm_unavailable'`，前端黄条提示「规则兜底，请人工校对」，确认流程照常可用；对象存储不可用时 `create` 直接返回 `60003` 且不建记录——没有原文就没有可追溯证据，宁可失败也不产生无证据会议；单项同步失败（Plane 或记忆）只记 `failures[]` 与 `sync_failed` / `record_failed`，不回滚整场会议。
-## 23.8 单元测试用例
+| 错误码 | HTTP | 场景 |
+|---|---|---|
+| `60001` | 503 | 对象存储不可用，原件读写失败（建会议 / 读转写 / 取原件） |
+| `60002` | 422 | 上传内容为空或仅空白，无可解析文本 |
+| `60003` | 503 | 音频转写能力不可用且未提供转写文本 |
+| `60004` | 409 | 纪要版本冲突：`minutes_version` 与库内不一致 |
+| `60005` | 422 | 载荷引用了不存在的 `code`，或条目不属于本次会议 |
+| `60006` | 409 | 同一条目被矛盾处置（accept+reject、重复 `code`、两个转交标志同为真） |
+| `60007` | 409 | 五块内容全空无可确认项，或纪要尚未生成 |
+| `60008` | 503 | Plane 写入失败，条目保持 `accepted` 可重试（`10008` 的协同域细化） |
+| `60009` | 503 | 决策写入长期记忆失败，条目保持 `accepted` 可重试（`10008` 的协同域细化） |
+| `60010` | 422 | 检索关键词长度 `<2` 或 `>200` |
+| `60011` | 422 | 同一会议已有原件，补传未置 `replace_existing=true` |
+| `60012` | 500 | 纪要结构化内部异常（已落 `agent.agent_runs` 便于复现） |
 
-| 编号 | 前置 | 输入 / 动作 | 期望 | 覆盖 |
+通用场景不重复造码：不存在或越界 `10004`、无权限 `10003`、缺 Workspace 上下文 `10011`、超限或类型不支持 `10012`、状态机非法 `10010`、幂等键冲突 `10005`、参数校验 `10001`（§18.4.4）。`60008`/`60009` 是 `10008` 的语义细化，`detail` 同时回 `generic_code: 10008`，前端可按通用码统一提示、按细码决定是否给「重试」按钮。
+
+## 23.8 单元测试用例表
+
+| 编号 | 前置 | 输入 | 期望 | 覆盖条款 |
 |---|---|---|---|---|
-| `UT-M06-001` | 会议已建 | 纯闲聊原文（无任何信号词） | `decisions=[]`、`action_items=[]`、`topics` ≥1、`degraded=false` | §23.4.1 |
-| `UT-M06-002` | 会议已建 | 原文只有「这个待定，下次再议」 | `open_questions` 长度 1，其余三类为空 | §23.4.1 |
-| `UT-M06-003` | 会议已建 | 同一句既含「决定」又含「负责」 | 各产 1 条，`evidence` 为同一命中句 | §23.4.1 |
-| `UT-M06-004` | 无时间戳纯段落原文 | `generate_minutes` | 按空行切分；`raw[offset:offset+len(evidence)] == evidence` 全部成立 | §23.4.1 §23.9 |
-| `UT-M06-005` | 同块同类重复命中 | 一句话出现两个「待办」 | 该块只产 1 条 Action Item | §23.4.1 |
-| `UT-M06-006` | 词典命中但无执行者 | 置信度 0.4 < 阈值 | 不进 `action_items`，仅作为 `topics` 附注 | §23.4.2 |
-| `UT-M06-007` | 已生成一次 | 相同原文再 `generate_minutes` | `deduplicated=true`，LLM mock 调用次数仍为 1，`revision` 不变 | §23.4.3 |
-| `UT-M06-008` | 已生成一次 | `force=true` 再生成 | `revision+1`，LLM 调用 2 次，旧指纹被覆盖 | §23.4.3 |
-| `UT-M06-009` | `reviewing` | 全部条目 `reject` | 会议 `partial`、`review_status=all_rejected`，Plane 与记忆调用均为 0 次 | §23.5 |
-| `UT-M06-010` | `reviewing` | 3 条中 accept 2、reject 1 | 仅 2 条被同步，rejected 项状态不变 | §23.4.4 |
-| `UT-M06-011` | `create_tasks=true` | 1 条 Action Item accept | M04 组合服务被调用 1 次，`task_draft_id` 写回 | §23.4.4 |
-| `UT-M06-012` | — | `create_tasks` 与 `sync_to_plane` 同为 true | 返回 `10001`，无任何外部副作用 | §23.4.4 |
-| `UT-M06-013` | 已确认过一次 | 同 `Idempotency-Key` 重放同一载荷 | 返回首次 `ConfirmSyncResult`，外部调用次数不变 | §23.9 |
-| `UT-M06-014` | `confirmed` | 换 `Idempotency-Key` 再确认 | `60008`，状态与外部对象均不变 | §23.7 |
-| `UT-M06-015` | 决策 accept、`write_memory=true` | `MemoryAdapter.write` 抛错 | 决策 `record_failed`、`failures[]` 含该项，会议仍 `synced` | §23.4.5 |
-| `UT-M06-016` | 两个 Workspace 各有决策 | A 的成员检索 B 的会议关键词 | 结果 0 条且不报错，无跨 Workspace 泄漏 | §23.4.6 |
-| `UT-M06-017` | `MAX_UPLOAD_MB=10` | 上传 12MB 原文 | `60004`，对象存储 `put_object` 调用 0 次 | §23.6 §23.7 |
-| `UT-M06-018` | 原文 200k 字符 | `generate_minutes` | 分块完成不 OOM，全部 `evidence_offset` 可回溯原文 | §23.9 |
+| UT-M06-001 | 空 Workspace | 纯叙述文本，无任何信号词 | 决策/待办/风险/未决均为空，`topics` 非空，`status=structured`，不抛错 | 23.2.1、23.4 |
+| UT-M06-002 | 同上 | 只有「这个要不要做，待定」类句子 | 仅 `open_questions` 1 条，确认时触发 `60007` | 23.4、23.7 |
+| UT-M06-003 | 已生成纪要 | 同输入再调 `generate_minutes(force=false)` | `deduplicated`，LLM 调用 0 次，条目数与 `minutes_version` 不变 | 23.4 |
+| UT-M06-004 | 已有 `A-1` 且 `accepted` | 改原文后 `force=true` 重新生成 | `A-1` 内容与状态不变，新条目编号从 `A-2` 起 | 23.4 |
+| UT-M06-005 | `reviewing`，3 条待办 | 只 reject `A-2`，其余 accept | `A-2` 为 `rejected` 且保留，会议终态 `partial`，`counts.rejected=1` | 23.5 |
+| UT-M06-006 | `reviewing`，Plane 正常、Memory 抛错 | 全部 accept，决策 `to_memory=true` | Plane 成功，决策 `accepted`，`failed[]` 含 `60009`，会议 `partial` | 23.4、23.7 |
+| UT-M06-007 | `partial`，上次记忆写入失败 | 同 `Idempotency-Key` 重放同一载荷 | 返回首次结果且 `idempotent_replay=true`，Plane 不新建（`external_key` 去重） | 23.3、23.9 |
+| UT-M06-008 | 会议已 `synced`，或仍为 `uploaded` | 换新 `Idempotency-Key` 再确认；或 `uploaded` 直接 `confirm_and_sync` | `10010`，`detail.current_status` 回当前状态，外部适配器调用 0 次 | 23.5 |
+| UT-M06-009 | 两 Workspace 各有同名会议 | 在 A 的上下文检索同一关键词 | 只返回 A 的结果，B 的 `meeting_id` 不出现，`total` 不含 B | 23.4 |
+| UT-M06-010 | 同 Workspace 两项目，用户仅见其一 | 跨项目检索 | 不可见项目命中被剔除，`permission_limited>0` | 23.4 |
+| UT-M06-011 | — | 上传 201 MB 或 `.exe` 文件；已有原件时再传未置 `replace_existing` | 前者 `10012` 且 `detail` 带 `allowed_types`，后者 `60011`；均无 `collab.meetings` 残留行 | 23.6、23.7 |
+| UT-M06-012 | 转写文本超上限 | 生成纪要 | 按句边界截断，`transcript_truncated=true`，所有 `evidence.end` ≤ 截断后长度 | 23.4、23.6 |
+| UT-M06-013 | `reviewing` | accept 1 待办 + 1 决策，记忆不可用 | 决策 `accepted`+`failed`，待办同步成功，互不影响 | 23.4 |
+| UT-M06-014 | 任一生成结果 | 遍历所有条目 | 每条 `evidence` 非空且 `quote == transcript_text[start:end]` | 23.1、23.4 |
+| UT-M06-015 | 含「看看/尽量」弱承诺句 | 生成 | 该条 `confidence<0.6`、`low_confidence=true`，默认不勾选 | 23.4 |
+| UT-M06-016 | LLM 抛 `LLMUnavailableError` | 生成纪要 | 返回 200，`degraded=true`，五块照常产出，notes 含 `llm_unavailable` | 23.7 |
+| UT-M06-017 | 对象存储不可用 | 建会议 | `60001`，库内无行（整笔回滚） | 23.1、23.7 |
+| UT-M06-018 | 库内 `minutes_version=2` | PATCH 携带 `minutes_version=1` | `60004`，库内数据不变 | 23.7 |
+| UT-M06-019 | `proposed` 条目 | PATCH 改标题与负责人 | 值被替换，`edited=true`，`audit` 记前后值，`code` 不变 | 23.2、23.5 |
+| UT-M06-020 | `reviewing` | accept + `to_task_draft=true` | `TaskDraftGateway.create_draft` 调用 1 次，`task_draft_id` 回填，Plane 调用 0 次 | 23.4 |
+| UT-M06-021 | `reviewing` | 同一条目同时置两个转交标志，或 `A-1` 在载荷中出现两次（accept + reject） | `60006`，零外部副作用 | 23.4、23.7 |
+| UT-M06-022 | 三条决策分别命中三档词典 | 确认沉淀 | `memory_type="decision"`，`importance` 依次 `0.9/0.75/0.5`，`source.type="meeting"` | 23.4 |
+| UT-M06-023 | 600 条会议 | 检索（`q` 长度 1 与正常长度各一次） | 正常长度只扫前 500 条并置 `scan_truncated=true`；`q` 长度 1 先返回 `60010` | 23.4 |
+
 ## 23.9 实现注意事项
 
-- **证据可回溯**：写入前断言 `raw_content[evidence_offset:evidence_offset+len(evidence)] == evidence`，不成立则丢弃该项并计入 `degraded_reason='evidence_mismatch'`，宁可少一条也不造一条。
-- **长文本分块**：单块 ≤800 字符、块间重叠 80 字符；全文 >200k 字符先按章节切分再分块，单次 LLM 请求 ≤12k token，分批结果合并后按 `evidence_offset` 去重。
-- **确认幂等**：`Idempotency-Key` 与结果落 Redis 24 小时，键为 `workspace:meeting:key`，重放直接返回首次 `ConfirmSyncResult`。
-- **审计与保留期**：确认动作逐条写审计日志（操作人、时间、`draft_id`、动作、结果）；`RAW_RECORD_RETENTION_DAYS` 到期删除对象，保留 `raw_sha256`、`content_fingerprint` 与纪要，保证历史仍可检索。
+1. **偏移是唯一真相**：`evidence` 写入后不得重算；`update_minutes` 若改动落在某条 `evidence` 覆盖范围内，必须同步平移该条 `start/end`，否则清空该条 `evidence` 并下调 `confidence`——宁可失去证据也不留错证据。
+2. **切分与生成解耦**：切分是纯函数、可独立单测（`UT-M06-012/014` 只测切分与偏移），LLM 只在给定片段上做归类与措辞，不负责算偏移。
+3. **确认是 saga 不是大事务**：本地事务只落 `status`、`review_status`、`sync_summary`；外部写入在提交后逐条执行并回写，失败不停机、不整体回滚，靠 `failed[]` 与重试收敛。
+4. **确认幂等三层**：HTTP 的 `Idempotency-Key`、服务层「已 `synced`/`persisted` 跳过」、Plane 的 `external_key="m06:{meeting_id}:{code}"`，缺一层都会在重试时产生重复任务。
+5. **原件生命周期与审计**：`RAW_RECORD_RETENTION_DAYS` 到期只删对象、保留库行与 `structured_payload`，纪要长期可读；生成、每次 PATCH、每次确认各写一条 `audit.audit_logs`（`actor_id`、`meeting_id`、`minutes_version`、`counts`、`idempotency_key`），生成另记 `agent.agent_runs`（`graph="collab"`，含模型、tokens、耗时、`degraded`）。
+6. **性能**：`generate_minutes` 按 ≤ 4000 字符窗口并发调 LLM，窗口上限 50，超出只处理前 50 并记 `window_truncated`；检索在 PostgreSQL 走 `pg_trgm` 索引，本机 SQLite 退化为 `LIKE`，两者须给出相同的 `relevance` 断言。
+7. **前端契约**：`POST /meetings` 后必须能拿到 `status` 与 `raw` 以渲染「已上传/解析中」；确认页按 `code` 稳定渲染勾选态，`low_confidence` 默认不勾可勾；结果页展示 `plane_created`/`memory_persisted`/`failed` 三段，文案对应原型的 `PLN-xxxx` 与 `mem_xxxx`。
+8. **对齐与偏差**（§18.13）：① 原型声称支持 `.mp3/.m4a`，本篇把音频转写归为 M09 能力，不可用时 `60003`，属能力依赖而非功能删减；② 检索端点选 `GET /discussions/search`，是对 [10 API](10-api.md) 分组表的补充，理由见 23.3；③ `TaskDraftGateway` 的具体签名待 M04 文档定稿，命名不一致以 M04 为准；④ `collab.*` 三表 DDL 需与 `database/init/005_collab_tables.sql` 对齐，本篇字段为补齐目标，落库前与 M01/M02 复核一次。

@@ -50,11 +50,12 @@ integration.external_objects
 
 agent.agent_runs
 agent.agent_tool_calls
+agent.task_drafts
 
 audit.audit_logs
 ```
 
-以上共 18 张表。每张表的列级定义、约束、索引和删除策略以 [19 核心域与数据访问](19-core-data.md) 为准，本篇只确定 Schema 划分与表清单。
+以上共 19 张表（第 19 张 `agent.task_drafts` 由 [21 任务引擎](21-task-engine-design.md) §21.2 引入：自然语言→任务草案的持久化载体，带状态机与 24 小时 TTL）。每张表的列级定义、约束、索引和删除策略以 [19 核心域与数据访问](19-core-data.md) 为准，本篇只确定 Schema 划分与表清单。
 
 ## 9.4 当前 SQL 初始文件
 
@@ -113,7 +114,7 @@ database/
 | AI 协同空间 | `collab.meetings`、`collab.action_items`、`collab.decisions` | [06 协同空间](06-collaboration.md) |
 | Mem0 长期记忆 | `memory.memory_items`、`memory.memory_sources`、`memory.memory_relations` | [07 记忆策略](07-memory.md) |
 | Plane 集成 | `integration.connectors`、`integration.webhook_events`、`integration.external_objects` | [08 Plane 集成](08-plane-integration.md) |
-| Agent 执行记录 | `agent.agent_runs`、`agent.agent_tool_calls` | [02 架构](02-architecture.md) |
+| Agent 执行记录 | `agent.agent_runs`、`agent.agent_tool_calls`、`agent.task_drafts` | [02 架构](02-architecture.md) |
 | 审计 | `audit.audit_logs` | [14 安全设计](14-security.md) |
 
 ## 9.8 数据存储分工

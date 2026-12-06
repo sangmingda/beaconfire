@@ -1,10 +1,10 @@
-# 19 核心域与数据访问层详细设计
+﻿# 19 核心域与数据访问层详细设计
 
 > 模块 M01 核心域 / M02 数据访问；错误码段位 `20000`—`20999`；单元测试编号 `UT-M02-0NN`。本篇服从 [18 详细设计总览与统一契约](18-detailed-design.md) 的分层依赖、API 包络、枚举与测试编号规则；表的权威来源是 [09 数据库设计](09-database.md)。
 
 ## 19.1 职责与边界
 
-[09](09-database.md) §9.3 共列出 7 个 Schema、**18 张表**：`core` 4 张、`memory` 3 张、`collab` 3 张、`risk` 2 张、`integration` 3 张、`agent` 2 张、`audit` 1 张。M01 负责 `core` 的领域语义，M02 负责全部 18 张表的模型、约束与访问路径。
+[09](09-database.md) §9.3 共列出 7 个 Schema、**19 张表**：`core` 4 张、`memory` 3 张、`collab` 3 张、`risk` 2 张、`integration` 3 张、`agent` 3 张、`audit` 1 张。M01 负责 `core` 的领域语义，M02 负责全部 19 张表的模型、约束与访问路径（第 19 张 `agent.task_drafts` 由 [21](21-task-engine-design.md) 引入，本篇 §19.2.2 已登记）。
 
 | 模块 | 做什么 | 明确不做 |
 |---|---|---|
@@ -40,7 +40,7 @@ class SourceType(StrEnum):          # 取值与 18 §18.5.1 完全一致，不�
     DECISION = "decision"; MEMORY_ITEM = "memory_item"; RISK_SNAPSHOT = "risk_snapshot"; ALERT = "alert"; AGENT_RUN = "agent_run"; USER_INPUT = "user_input"; MANUAL = "manual"
 ```
 
-### 19.2.2 逐表定义（18 张，按 09 §9.3 顺序）
+### 19.2.2 逐表定义（19 张，按 09 §9.3 顺序）
 
 列清单简写：`id` 统一为 `UUID PRIMARY KEY`；时间戳列 `created_at` / `updated_at` 统一为 `TIMESTAMPTZ NOT NULL DEFAULT now()`，不再重复展开。
 
@@ -63,6 +63,7 @@ class SourceType(StrEnum):          # 取值与 18 §18.5.1 完全一致，不�
 | `integration.external_objects` | `id`；`workspace_id`；`connector_id UUID`；`object_type VARCHAR(32) NOT NULL`；`internal_id UUID NOT NULL`；`external_id VARCHAR(128) NOT NULL`；`external_key VARCHAR(200)`；`sync_status VARCHAR(16) NOT NULL DEFAULT 'pending'`；`last_synced_at TIMESTAMPTZ`；时间戳 | PK；FK `connector_id → integration.connectors ON DELETE SET NULL`；UQ(`workspace_id`,`object_type`,`internal_id`)；UQ(`workspace_id`,`object_type`,`external_id`)；UQ(`workspace_id`,`object_type`,`external_key`) 即幂等键；CK `object_type IN ('plane_project','plane_task','plane_issue')`；CK `sync_status IN ('pending','synced','failed')` | `ix_external_objects_scan(workspace_id,sync_status)`；不删除，保留映射历史 |
 | `agent.agent_runs` | `id`；`workspace_id`；`agent_name VARCHAR(64) NOT NULL`；`purpose VARCHAR(32) NOT NULL`；`status VARCHAR(16) NOT NULL DEFAULT 'running'`；`model VARCHAR(64)`；`input JSONB NOT NULL DEFAULT '{}'`；`output JSONB`；`tokens_in INT NOT NULL DEFAULT 0`；`tokens_out INT NOT NULL DEFAULT 0`；`latency_ms INT`；`degraded BOOLEAN NOT NULL DEFAULT false`；`created_at`；`finished_at` | PK；CK `status IN ('running','succeeded','failed','degraded')` | `ix_agent_runs_scope(workspace_id,created_at DESC)`；保留，不删除 |
 | `agent.agent_tool_calls` | `id`；`workspace_id`；`run_id UUID NOT NULL`；`tool_name VARCHAR(64) NOT NULL`；`arguments JSONB NOT NULL DEFAULT '{}'`；`result JSONB`；`status VARCHAR(16) NOT NULL`；`latency_ms INT`；`created_at` | PK；FK `run_id → agent.agent_runs ON DELETE CASCADE`；CK `status IN ('ok','error')` | IDX(`run_id`)；随 run 级联（run 自身不删） |
+| `agent.task_drafts` | `id`；`workspace_id UUID NOT NULL`；`project_id UUID`；`raw_text TEXT NOT NULL`；`status VARCHAR(16) NOT NULL DEFAULT 'generated'`；`subtasks JSONB NOT NULL DEFAULT '[]'`；`breakdown JSONB`；`duration JSONB`；`dependencies JSONB NOT NULL DEFAULT '[]'`；`owner_suggestions JSONB NOT NULL DEFAULT '[]'`；`edited_fields JSONB NOT NULL DEFAULT '[]'`；`degraded BOOLEAN NOT NULL DEFAULT false`；`version INT NOT NULL DEFAULT 1`；`expires_at TIMESTAMPTZ NOT NULL`；`run_id UUID`；`planned_finish DATE`；`remaining_effort DOUBLE PRECISION`；`skill_tags JSONB NOT NULL DEFAULT '[]'`；`use_llm BOOLEAN NOT NULL DEFAULT true`；`confirm_key VARCHAR(200)`；`confirm_request_hash VARCHAR(64)`；`confirm_response JSONB`；时间戳 | PK；FK `workspace_id → core.workspaces ON DELETE CASCADE`；FK `project_id → core.projects ON DELETE SET NULL`；FK `run_id → agent.agent_runs ON DELETE SET NULL`；CK `status IN ('generated','edited','confirmed','synced','sync_failed','expired')`；CK `version >= 1` | `ix_task_drafts_scope(workspace_id,project_id,created_at DESC)`、`ix_task_drafts_ttl(status,expires_at)`；TTL 过期由服务层落 `expired`，不物理删除（[21](21-task-engine-design.md) §21.6） |
 | `audit.audit_logs` | `id`；`workspace_id UUID`；`actor_id UUID`；`action VARCHAR(32) NOT NULL`；`target_type VARCHAR(32) NOT NULL`；`target_id UUID`；`request_id VARCHAR(64)`；`before JSONB`；`after JSONB`；`created_at` | PK；**刻意不设外键**（避免级联删除破坏审计，09 §9.5）；CK `action IN AuditAction` | `ix_audit_scope(workspace_id,created_at DESC)`、`ix_audit_target(target_type,target_id)`；**只追加，永不 UPDATE / DELETE** |
 
 > 非 `core` Schema 的业务语义以对应模块文档（20—25）为准；本篇固定 M02 必须实现的列名、类型、约束与索引。两者冲突时业务规则以模块文档为准、列名以本篇为准，回到本篇统一改名而不是各自另立。
@@ -262,7 +263,7 @@ def build_engine(url: str, *, echo: bool = False) -> AsyncEngine:
 | `004_memory_tables.sql`、`005_collab_tables.sql`、`006_risk_tables.sql` | 按 Schema 分文件建表：记忆 / 协同 / 风险 | `memory.memory_items`、`memory_sources`、`memory_relations`；`collab.meetings`、`action_items`、`decisions`；`risk.risk_snapshots`、`alerts` |
 | `007_integration_tables.sql` | 集成建表 | `integration.connectors`、`webhook_events`、`external_objects` |
 | `008_agent_audit_tables.sql` | Agent 与审计建表 | `agent.agent_runs`、`agent_tool_calls`、`audit.audit_logs` |
-| `009_indexes.sql` | 全部命名索引、部分唯一索引、`GIN`；须在 003—008 之后执行 | 全部 18 张 |
+| `009_indexes.sql` | 全部命名索引、部分唯一索引、`GIN`；须在 003—008 之后执行 | 全部 19 张 |
 
 顺序硬约束：`003` 必须先于 `004`—`008`（`risk` / `collab` / `integration` 均引用 `core.projects`）；`009` 只建索引不建表，重跑前需 `DROP INDEX IF EXISTS` 或整库重建。
 
@@ -309,7 +310,7 @@ def build_engine(url: str, *, echo: bool = False) -> AsyncEngine:
 | `UT-M02-017` | 记忆项已 `invalidate` | 再次 `invalidate` / 写入来源 | `20009`；记录仍在库中可查 | §19.2 失效不删除 |
 | `UT-M02-018` | 有一条审计 | 走 ORM 改 `audit_logs` | `AuditLogRepository` 无 update 路径，SQLAlchemy 事件抛错 | §19.2 只追加 |
 | `UT-M02-019` | 空库 | UoW 中 `create()` 后抛异常退出 `async with` | 记录不存在，session 已回滚 | §19.3.2 事务边界 |
-| `UT-M02-020` | 内存 SQLite | `Base.metadata.create_all` 后读 `inspect()` | 恰 18 张表，表名与列名与 `009` 基线一致 | §19.6 方言映射 |
+| `UT-M02-020` | 内存 SQLite | `Base.metadata.create_all` 后读 `inspect()` | 恰 19 张表，表名与列名与 `009` 基线一致 | §19.6 方言映射 |
 | `UT-M02-021` | 用户仍为某项目 `owner_id` | 物理删该用户（直连 SQL） | 外键 `RESTRICT`/`SET NULL` 生效，项目 `owner_id` 置空 | §19.2 删除策略 |
 
 ## 19.9 实现注意事项
