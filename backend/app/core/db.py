@@ -5,6 +5,7 @@ Linux PostgreSQL 保留真实 schema（docs/18 §18.7.3）。所有表名必须�
 """
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -68,19 +69,31 @@ def get_sessionmaker() -> async_sessionmaker[AsyncSession]:
 
 
 def session_kwargs() -> dict[str, Any]:
+    """会话级执行选项。
+
+    注意：`AsyncSession` **没有** `execution_options()` 方法，schema 翻译只能挂在
+    engine 上（见 `get_engine()`）。此函数保留给需要读取该映射的调用方。
+    """
     settings = get_settings()
-    return {"execution_options": {"schema_translate_map": schema_translate(settings.database_url)}}
+    return {"schema_translate_map": schema_translate(settings.database_url)}
 
 
-async def get_session() -> AsyncIterator[AsyncSession]:
+@asynccontextmanager
+async def session_scope() -> AsyncIterator[AsyncSession]:
+    """显式会话作用域：服务层、脚本与测试统一用这个（自动提交/回滚）。"""
     async with get_sessionmaker()() as session:
-        session = session.execution_options(**session_kwargs()["execution_options"])
         try:
             yield session
             await session.commit()
         except Exception:
             await session.rollback()
             raise
+
+
+async def get_session() -> AsyncIterator[AsyncSession]:
+    """FastAPI 依赖版本，语义与 `session_scope()` 一致。"""
+    async with session_scope() as session:
+        yield session
 
 
 async def create_all() -> None:

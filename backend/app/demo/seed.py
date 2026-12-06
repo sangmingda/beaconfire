@@ -286,4 +286,7 @@ async def seed(session: AsyncSession) -> dict[str, Any]:
         "projects": {code: str(p.id) for code, p in projects.items()},
         "tasks": len(TASKS),
         "memories": len(MEMORIES),
+        "alerts": 2,
+        "connectors": 1,
+        "webhook_events": 0,
     }

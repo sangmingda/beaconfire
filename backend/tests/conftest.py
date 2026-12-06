@@ -11,9 +11,13 @@ from pathlib import Path
 
 import pytest
 
-_TMP = Path(tempfile.mkdtemp(prefix="beaconfire-test-"))
-_DB_PATH = _TMP / "test.db"
-os.environ.setdefault("DATABASE_URL", f"sqlite+aiosqlite:///{_DB_PATH.as_posix()}")
+_VAR = Path(__file__).resolve().parents[1] / "var"
+_VAR.mkdir(parents=True, exist_ok=True)
+# 注意：不要用系统临时目录。本机沙箱只保证工作区内可写，sqlite 在 %TEMP% 下
+# 会直接报 "unable to open database file"（C 层 open 被拒），与代码无关。
+_DB_PATH = _VAR / f"test-{os.getpid()}.db"
+_DB_PATH.unlink(missing_ok=True)
+os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///{_DB_PATH.as_posix()}"
 os.environ.setdefault("APP_MODE", "demo")
 
 from app.core import clock as clock_module  # noqa: E402
@@ -40,16 +44,36 @@ def fixed_clock() -> Iterator[FixedClock]:
 
 @pytest.fixture(autouse=True)
 def no_network(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> None:
-    """测试期间禁止真实网络（docs/27 §27.4.4）。E2E 层不启用。"""
+    """测试期间禁止真实网络（docs/27 §27.4.4）。E2E 层不启用。
+
+    注意：Windows 上 asyncio 事件循环的自管道走 `socket.socketpair()`，
+    其退化实现是连 127.0.0.1 的 TCP，因此**必须放行回环地址**，否则连事件循环都建不起来。
+    """
     if request.node.get_closest_marker("e2e"):
         return
     import socket
 
-    def _blocked(*args: object, **kwargs: object) -> None:
+    loopback = {"127.0.0.1", "::1", "localhost", ""}
+    real_connect = socket.socket.connect
+    real_create_connection = socket.create_connection
+
+    def _host_of(address: object) -> str:
+        if isinstance(address, tuple) and address:
+            return str(address[0])
+        return str(address)
+
+    def _blocked_connect(self: socket.socket, address: object, *args: object, **kwargs: object) -> None:
+        if _host_of(address) in loopback:
+            return real_connect(self, address, *args, **kwargs)  # type: ignore[arg-type]
         raise AssertionError("测试期间禁止真实网络访问")
 
-    monkeypatch.setattr(socket.socket, "connect", _blocked)
-    monkeypatch.setattr(socket, "create_connection", _blocked)
+    def _blocked_create_connection(address: object, *args: object, **kwargs: object) -> socket.socket:
+        if _host_of(address) in loopback:
+            return real_create_connection(address, *args, **kwargs)  # type: ignore[arg-type]
+        raise AssertionError("测试期间禁止真实网络访问")
+
+    monkeypatch.setattr(socket.socket, "connect", _blocked_connect)
+    monkeypatch.setattr(socket, "create_connection", _blocked_create_connection)
 
 
 @pytest.fixture
@@ -66,9 +90,8 @@ async def db() -> AsyncIterator[None]:
 
 
 @pytest.fixture
-async def session(db: None) -> AsyncIterator[AsyncIterator[object]]:
+async def session(db: None) -> AsyncIterator[object]:
     async with db_module.get_sessionmaker()() as s:
-        s = s.execution_options(**db_module.session_kwargs()["execution_options"])
         yield s
         await s.commit()
 

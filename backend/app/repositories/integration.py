@@ -1,11 +1,12 @@
-﻿"""集成域 Repository（docs/24 §24.7、§24.8）。"""
+"""集成域 Repository（docs/24 §24.7、§24.8）。"""
 from __future__ import annotations
 
 import uuid
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
+from ..core.clock import get_clock
 from ..models.integration import Connector, ExternalObject, WebhookEvent
 from .base import BaseRepository
 
@@ -59,8 +60,6 @@ class ExternalObjectRepository(BaseRepository[ExternalObject]):
             if raw_payload is not None:
                 existing.raw_payload = raw_payload
             existing.sync_status = sync_status
-            from ..core.clock import get_clock
-
             existing.last_synced_at = get_clock().now()
             return await self.save(existing)
         obj = ExternalObject(
@@ -86,3 +85,25 @@ class WebhookEventRepository(BaseRepository[WebhookEvent]):
     async def by_dedup_key(self, dedup_key: str) -> WebhookEvent | None:
         stmt = self._scoped().where(WebhookEvent.dedup_key == dedup_key)
         return (await self.session.execute(stmt)).scalar_one_or_none()
+
+    async def list_retryable(self, limit: int = 50) -> list[WebhookEvent]:
+        """待重试事件（docs/24 §24.6）：未进死信、未处理完、退避时间已到。
+
+        重试策略由服务层按 `5s → 30s → 2min → 10min → 30min` 计算 `next_retry_at`，
+        仓库层只负责筛选，不自行改状态。
+        """
+        now = get_clock().now()
+        stmt = (
+            self._scoped()
+            .where(
+                WebhookEvent.dead_letter.is_(False),
+                WebhookEvent.processed_at.is_(None),
+                or_(
+                    WebhookEvent.next_retry_at.is_(None),
+                    WebhookEvent.next_retry_at <= now,
+                ),
+            )
+            .order_by(WebhookEvent.created_at.asc())
+            .limit(limit)
+        )
+        return list((await self.session.execute(stmt)).scalars())
