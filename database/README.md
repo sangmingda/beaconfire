@@ -57,6 +57,7 @@ done
   - `integration.webhook_events`：`dedup_key VARCHAR(64) NOT NULL`（唯一，承担幂等；替代原 `(provider, external_event_id)` 唯一）、`delivery_id`、`object_type`、`object_external_id`、`raw_body_sha256`、`attempts`（默认 0）、`next_retry_at`、`last_error`、`dead_letter`（默认 `false`）；并把文档里的 `payload` 列统一命名 `raw_payload`。
   - `integration.external_objects`：`raw_payload JSONB`（外部对象快照，演示模式下是任务标题/状态/负责人/截止日期的离线来源）、`platform_id UUID`（跨 `object_type` 引用，刻意不设外键）；`payload` 同样更名为 `raw_payload`。
 - **补充的外键**：`memory.memory_items.supersedes_id → memory.memory_items ON DELETE SET NULL`。
+- **约束命名风格差异**：本基线用人工短名（`fk_<表>_<目标>`、`ck_<表>_<语义>`），SQLAlchemy 模型按命名约定生成（`fk_<表>_<列>`、`ck_<表>_<列>_<语义>`）。**语义一一对应，仅名称不同**；比对脚本 `backend/tools/check_ddl_drift.py` 会列出这些差异，属预期，不视为漂移。真正的语义差异只有两处，均有意为之：`ck_workspaces_slug_format`（PG 正则 `~`，SQLite 无等价语法，改由 Pydantic 校验）、`ck_users_display_name_not_blank`（`btrim` 为 PG 函数，改由 `ApiModel` 的 `str_strip_whitespace` 保证）。
 
 ## 通用约定
 

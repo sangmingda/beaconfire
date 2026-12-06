@@ -63,8 +63,11 @@ class WebhookEvent(Base):
     )
 
     id: Mapped[uuid.UUID] = uuid_pk()
-    # 事件可能先于 Workspace 关联到达，故可空且不设外键。
-    workspace_id: Mapped[uuid.UUID | None] = mapped_column()
+    # 事件可能先于 Workspace 关联到达，故可空；命中后由服务层补写。
+    # 与 DDL 一致：ON DELETE SET NULL（删除 Workspace 不连带删除审计性事件）。
+    workspace_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("core.workspaces.id", ondelete="SET NULL")
+    )
     connector_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("integration.connectors.id", ondelete="SET NULL")
     )

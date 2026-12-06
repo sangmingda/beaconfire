@@ -1,4 +1,4 @@
--- 004_memory_tables.sql —— 数据库初始化基线 004：memory Schema 建表
+﻿-- 004_memory_tables.sql —— 数据库初始化基线 004：memory Schema 建表
 -- 依据：docs/19-core-data.md §19.2.2 逐表定义（memory.memory_items /
 --       memory.memory_sources / memory.memory_relations）
 -- 目标库：PostgreSQL 16；可重复执行。
@@ -50,7 +50,7 @@ CREATE TABLE IF NOT EXISTS memory.memory_sources (
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT fk_memory_sources_workspace FOREIGN KEY (workspace_id) REFERENCES core.workspaces (id) ON DELETE RESTRICT,
     CONSTRAINT fk_memory_sources_item FOREIGN KEY (memory_item_id) REFERENCES memory.memory_items (id) ON DELETE CASCADE,
-    CONSTRAINT uq_memory_sources_item_source UNIQUE (memory_item_id, source_type, source_id)
+    CONSTRAINT uq_memory_sources_item_type_source UNIQUE (memory_item_id, source_type, source_id)
 );
 
 COMMENT ON TABLE memory.memory_sources IS '记忆项来源，随记忆项级联删除（从属数据，不作独立审计对象）。';
@@ -69,7 +69,7 @@ CREATE TABLE IF NOT EXISTS memory.memory_relations (
     CONSTRAINT fk_memory_relations_workspace FOREIGN KEY (workspace_id) REFERENCES core.workspaces (id) ON DELETE RESTRICT,
     CONSTRAINT fk_memory_relations_from FOREIGN KEY (from_memory_id) REFERENCES memory.memory_items (id) ON DELETE CASCADE,
     CONSTRAINT fk_memory_relations_to FOREIGN KEY (to_memory_id) REFERENCES memory.memory_items (id) ON DELETE CASCADE,
-    CONSTRAINT uq_memory_relations_triple UNIQUE (from_memory_id, to_memory_id, relation_type),
+    CONSTRAINT uq_memory_relations_from_to_type UNIQUE (from_memory_id, to_memory_id, relation_type),
     CONSTRAINT ck_memory_relations_not_self CHECK (from_memory_id <> to_memory_id)
 );
 

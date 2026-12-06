@@ -35,6 +35,10 @@ CREATE INDEX IF NOT EXISTS ix_memory_items_scope
 CREATE UNIQUE INDEX IF NOT EXISTS uq_memory_items_workspace_content_hash
     ON memory.memory_items (workspace_id, content_hash) WHERE status <> 'invalidated';
 
+-- 去重与失效查找的普通索引（与 ORM 的 ix_memory_items_content_hash 同名同列）。
+CREATE INDEX IF NOT EXISTS ix_memory_items_content_hash
+    ON memory.memory_items (workspace_id, content_hash);
+
 -- PG 侧 GIN：支撑 metadata 的包含 / 键值查询
 CREATE INDEX IF NOT EXISTS ix_memory_items_metadata
     ON memory.memory_items USING gin (metadata);
