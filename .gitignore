@@ -1,4 +1,4 @@
-# ---- 操作系统 ----
+﻿# ---- 操作系统 ----
 .DS_Store
 .DS_Store?
 ._*
@@ -47,6 +47,13 @@ jspm_packages/
 vendor/
 .venv/
 venv/
+# 受限环境下不建 venv，直接把 wheel 解包到工作区内的库目录（见 backend/tools/fetch_wheels.py）
+.pylibs/
+.wheels/
+.wheel-cache/
+# 本地 SQLite 演示库与运行期产物
+backend/var/
+*.db-journal
 env/
 __pypackages__/
 packages/*/node_modules/
