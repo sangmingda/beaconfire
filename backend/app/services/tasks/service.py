@@ -558,6 +558,7 @@ class TaskDraftService:
                     "owner_user_id": str(item.owner_user_id) if item.owner_user_id else None,
                     "status": plane_task.status,
                     "project_external_id": plane_task.project_external_id,
+                    "project_code": project.code if project is not None else None,
                     "estimate_days": plane_task.estimate_days,
                     "due_date": plane_task.due_date,
                     "draft_id": str(row.id),

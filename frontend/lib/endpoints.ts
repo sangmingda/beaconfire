@@ -1,0 +1,20 @@
+/** 路径集中登记，组件内不硬编码 API 地址。 */
+export const endpoints = {
+  overview: '/dashboard/overview',
+  dashboardRisks: '/dashboard/risks',
+  milestones: '/milestones',
+  dashboardQuery: '/dashboard/query',
+  projects: '/projects',
+  taskDrafts: '/tasks/drafts',
+  taskDraft: (id: string) => `/tasks/drafts/${encodeURIComponent(id)}`,
+  taskDraftConfirm: (id: string) => `/tasks/drafts/${encodeURIComponent(id)}/confirm`,
+  risks: '/risks',
+  alerts: '/alerts',
+  alertAck: (id: string) => `/alerts/${encodeURIComponent(id)}/ack`,
+  meetings: '/meetings',
+  meeting: (id: string) => `/meetings/${encodeURIComponent(id)}`,
+  meetingMinutes: (id: string) => `/meetings/${encodeURIComponent(id)}/minutes`,
+  meetingConfirm: (id: string) => `/meetings/${encodeURIComponent(id)}/confirm`,
+  memories: '/memories',
+  memorySearch: '/memories/search',
+} as const;

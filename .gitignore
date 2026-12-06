@@ -1,4 +1,4 @@
-﻿# ---- 操作系统 ----
+# ---- 操作系统 ----
 .DS_Store
 .DS_Store?
 ._*
@@ -121,3 +121,6 @@ local.properties
 .genie/
 # pytest 在沙箱残留下的临时目录（内含受限 ACL，无法删除，也不应入库）
 pytest-cache-files-*/
+
+# pnpm 本地内容寻址存储（体积大，可由 pnpm install 重建）
+.pnpm-store/

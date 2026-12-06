@@ -3,6 +3,8 @@
 -- 目标库：PostgreSQL 16；可重复执行。
 -- 约束：本文件只建索引、不建表，必须在 003—008 之后执行；
 --       全部为「非唯一索引 + 部分唯一索引 + PG GIN」，统一用 CREATE INDEX IF NOT EXISTS。
+-- 合计：29 个索引 = 27 个普通索引（其中 ix_memory_items_metadata 为 PG GIN）+ 2 个部分唯一索引；
+--       后 3 个（GIN 与两个部分唯一索引）SQLite 无等价物，由 M07 服务层补足同等语义。
 
 BEGIN;
 
@@ -98,6 +100,12 @@ CREATE INDEX IF NOT EXISTS ix_agent_runs_scope
 
 CREATE INDEX IF NOT EXISTS ix_agent_tool_calls_run_id
     ON agent.agent_tool_calls (run_id);
+
+CREATE INDEX IF NOT EXISTS ix_task_drafts_scope
+    ON agent.task_drafts (workspace_id, project_id, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS ix_task_drafts_ttl
+    ON agent.task_drafts (status, expires_at);
 
 -- ---------------------------------------------------------------------------
 -- audit

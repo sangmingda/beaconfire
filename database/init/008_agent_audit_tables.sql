@@ -51,6 +51,45 @@ CREATE TABLE IF NOT EXISTS agent.agent_tool_calls (
 COMMENT ON TABLE agent.agent_tool_calls IS 'Agent 单次运行内的工具调用明细；随 run 级联（run 自身不删）。';
 
 -- ---------------------------------------------------------------------------
+-- agent.task_drafts：自然语言→任务草案（docs/21 §21.2）
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS agent.task_drafts (
+    id                UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    workspace_id      UUID NOT NULL,
+    project_id        UUID,
+    raw_text          TEXT NOT NULL,
+    status            VARCHAR(16) NOT NULL DEFAULT 'generated',
+    subtasks          JSONB NOT NULL DEFAULT '[]'::jsonb,
+    breakdown         JSONB,
+    duration          JSONB,
+    dependencies      JSONB NOT NULL DEFAULT '[]'::jsonb,
+    owner_suggestions JSONB NOT NULL DEFAULT '[]'::jsonb,
+    edited_fields     JSONB NOT NULL DEFAULT '[]'::jsonb,
+    degraded          BOOLEAN NOT NULL DEFAULT false,
+    version           INT NOT NULL DEFAULT 1,
+    expires_at        TIMESTAMPTZ NOT NULL,
+    run_id            UUID,
+    -- 以下 4 列是入参落库（docs/21 §21.2.2）：DTO 不回显，但 duration 为空时仍要保留用户输入。
+    planned_finish    DATE,
+    remaining_effort  DOUBLE PRECISION,
+    skill_tags        JSONB NOT NULL DEFAULT '[]'::jsonb,
+    use_llm           BOOLEAN NOT NULL DEFAULT true,
+    -- 确认幂等（docs/21 §21.2.3）：scope=confirm:{draft_id} 的一对一记录直接落在草案行上。
+    confirm_key         VARCHAR(200),
+    confirm_request_hash VARCHAR(64),
+    confirm_response    JSONB,
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT fk_task_drafts_workspace FOREIGN KEY (workspace_id) REFERENCES core.workspaces (id) ON DELETE CASCADE,
+    CONSTRAINT fk_task_drafts_project FOREIGN KEY (project_id) REFERENCES core.projects (id) ON DELETE SET NULL,
+    CONSTRAINT fk_task_drafts_run FOREIGN KEY (run_id) REFERENCES agent.agent_runs (id) ON DELETE SET NULL,
+    CONSTRAINT ck_task_drafts_status CHECK (status IN ('generated', 'edited', 'confirmed', 'synced', 'sync_failed', 'expired')),
+    CONSTRAINT ck_task_drafts_version CHECK (version >= 1)
+);
+
+COMMENT ON TABLE agent.task_drafts IS '自然语言→任务草案（可反复 UPDATE，带状态机与 24h TTL）；确认后由 M04 写入 Plane。';
+
+-- ---------------------------------------------------------------------------
 -- audit.audit_logs：审计日志（只追加，刻意不设外键）
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS audit.audit_logs (

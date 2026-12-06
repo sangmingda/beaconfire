@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import pytest
 
-from app import models  # noqa: F401  注册 18 张表
+from app import models  # noqa: F401  注册 19 张表
 from app.adapters.factory import build_llm, build_memory, build_plane
 from app.core.config import get_settings
 from app.core.db import session_scope
@@ -14,7 +14,7 @@ from app.models.base import Base
 @pytest.mark.unit
 async def test_all_tables_created(db) -> None:
     names = set(Base.metadata.tables)
-    assert len(names) == 18, sorted(names)
+    assert len(names) == 19, sorted(names)
 
 
 @pytest.mark.unit

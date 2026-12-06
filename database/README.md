@@ -1,4 +1,4 @@
-﻿# database —— PostgreSQL 16 初始化基线
+# database —— PostgreSQL 16 初始化基线
 
 本目录是 [docs/19 核心域与数据访问层](../docs/19-core-data.md) §19.6 的落地：7 个 Schema、18 张表的 DDL 基线。
 正式环境以 Alembic 迁移为准（`alembic upgrade head`），本基线用于首次建库、本地重建与迁移比对。
@@ -14,10 +14,10 @@
 | `init/005_collab_tables.sql` | 协同域建表 | `collab.meetings`、`collab.action_items`、`collab.decisions` |
 | `init/006_risk_tables.sql` | 风险域建表 | `risk.risk_snapshots`、`risk.alerts` |
 | `init/007_integration_tables.sql` | 集成域建表 | `integration.connectors`、`integration.webhook_events`、`integration.external_objects` |
-| `init/008_agent_audit_tables.sql` | Agent 与审计建表 | `agent.agent_runs`、`agent.agent_tool_calls`、`audit.audit_logs` |
-| `init/009_indexes.sql` | 只建索引，不建表 | 27 个索引：24 个普通索引 + 1 个 GIN + 2 个部分唯一索引（后 3 个仅 PG，SQLite 由服务层补足） |
+| `init/008_agent_audit_tables.sql` | Agent 与审计建表 | `agent.agent_runs`、`agent.agent_tool_calls`、`agent.task_drafts`、`audit.audit_logs` |
+| `init/009_indexes.sql` | 只建索引，不建表 | 29 个索引：27 个普通索引（含 1 个 GIN）+ 2 个部分唯一索引（后 3 个仅 PG，SQLite 由服务层补足） |
 
-合计：**18 张表**（35 个外键、25 个 `CHECK`、12 个唯一约束）、**27 个索引**（24 个通用 + 3 个仅 PG）。
+合计：**19 张表**（38 个外键、27 个 `CHECK`、12 个唯一约束）、**29 个索引**（26 个通用 + 3 个仅 PG）。
 
 ## 执行顺序
 

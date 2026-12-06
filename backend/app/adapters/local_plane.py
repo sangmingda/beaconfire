@@ -63,7 +63,7 @@ class LocalPlaneAdapter:
         if connector is None:
             connector = await self.connectors.insert(
                 # provider 与 base_url 由仓储补齐 workspace_id，禁止客户端指定。
-                type(self.connectors.model)(
+                self.connectors.model(
                     provider="plane",
                     base_url="local://plane",
                     status="active",

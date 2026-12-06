@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="烽火台">
+  <rect width="64" height="64" rx="14" fill="#171c22" />
+  <path d="M32 12c6 8 10 11 10 17a10 10 0 0 1-20 0c0-6 4-9 10-17z" fill="#e2603c" />
+  <path d="M32 26c2.6 3.4 4 4.6 4 7a4 4 0 0 1-8 0c0-2.4 1.4-3.6 4-7z" fill="#f7b267" />
+  <path d="M20 47h24M20 54h24" stroke="#8b98a6" stroke-width="3" stroke-linecap="round" />
+</svg>

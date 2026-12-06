@@ -1,0 +1,25 @@
+{
+  "name": "@beaconfire/mcp-server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Beaconfire MCP Server：stdio 传输，向外部编码代理暴露工作记忆检索、记忆写入、项目上下文与开放风险",
+  "type": "module",
+  "main": "server.js",
+  "bin": {
+    "beaconfire-mcp-server": "server.js"
+  },
+  "engines": {
+    "node": ">=18.17"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "smoke": "node test_smoke.mjs"
+  },
+  "files": [
+    "server.js",
+    "tools.js",
+    "README.md",
+    "package.json"
+  ],
+  "license": "UNLICENSED"
+}
