@@ -97,7 +97,7 @@ async def get_session() -> AsyncIterator[AsyncSession]:
 
 
 async def create_all() -> None:
-    from .. import models  # noqa: F401  确保 18 张表全部注册到 Base.metadata
+    from .. import models  # noqa: F401  确保 19 张表全部注册到 Base.metadata
     from ..models import base as model_base
 
     engine = get_engine()

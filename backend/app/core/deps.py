@@ -12,7 +12,7 @@ from .clock import Clock, get_clock
 from .config import Settings, get_settings
 from .db import get_session
 from .errors import WORKSPACE_REQUIRED, AppError, validation
-from .models.core import Workspace
+from ..models.core import Workspace
 
 from ..adapters.protocols import LLMProvider, MemoryAdapter, PlaneConnector
 

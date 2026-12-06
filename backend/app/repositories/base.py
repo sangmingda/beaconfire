@@ -61,9 +61,11 @@ class BaseRepository(Generic[M]):
         return list((await self.session.execute(query)).scalars().all())
 
     async def count(self, stmt: Select[Any] | None = None) -> int:
+        # 直接执行聚合，不要在外面再套一层 count(*)：
+        # 内层无 GROUP BY 的聚合永远只返回 1 行，套两层会让 total 恒为 1。
         query = stmt if stmt is not None else self._scoped()
-        sub = query.with_only_columns(func.count()).order_by(None).subquery()
-        return int((await self.session.execute(select(func.count()).select_from(sub))).scalar_one())
+        counted = query.with_only_columns(func.count()).order_by(None)
+        return int((await self.session.execute(counted)).scalar_one())
 
     async def page(
         self, stmt: Select[Any] | None = None, *, page: int = 1, page_size: int = 20
@@ -97,3 +99,12 @@ class BaseRepository(Generic[M]):
     async def soft_delete(self, obj: M) -> M:
         setattr(obj, "deleted_at", get_clock().now())
         return await self.save(obj)
+
+    async def commit(self) -> None:
+        """让「失败也要留痕」的状态立刻落库。
+
+        `get_session()` 走 `session_scope()`，只在正常返回时提交、异常时回滚；
+        而 `sync_failed`（docs/21 §21.5）必须在抛 40008 之后仍能被读到，所以由
+        服务层经仓储显式提交一次，而不是把 `AsyncSession` 交给服务层。
+        """
+        await self.session.commit()
