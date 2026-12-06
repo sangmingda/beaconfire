@@ -65,7 +65,7 @@ class SourceType(StrEnum):          # 取值与 18 §18.5.1 完全一致，不�
 | `agent.agent_tool_calls` | `id`；`workspace_id`；`run_id UUID NOT NULL`；`tool_name VARCHAR(64) NOT NULL`；`arguments JSONB NOT NULL DEFAULT '{}'`；`result JSONB`；`status VARCHAR(16) NOT NULL`；`latency_ms INT`；`created_at` | PK；FK `run_id → agent.agent_runs ON DELETE CASCADE`；CK `status IN ('ok','error')` | IDX(`run_id`)；随 run 级联（run 自身不删） |
 | `audit.audit_logs` | `id`；`workspace_id UUID`；`actor_id UUID`；`action VARCHAR(32) NOT NULL`；`target_type VARCHAR(32) NOT NULL`；`target_id UUID`；`request_id VARCHAR(64)`；`before JSONB`；`after JSONB`；`created_at` | PK；**刻意不设外键**（避免级联删除破坏审计，09 §9.5）；CK `action IN AuditAction` | `ix_audit_scope(workspace_id,created_at DESC)`、`ix_audit_target(target_type,target_id)`；**只追加，永不 UPDATE / DELETE** |
 
-> 非 `core` Schema 的业务语义以对应模块文档（20—24）为准；本篇固定 M02 必须实现的列名、类型、约束与索引。两者冲突时业务规则以模块文档为准、列名以本篇为准，回到本篇统一改名而不是各自另立。
+> 非 `core` Schema 的业务语义以对应模块文档（20—25）为准；本篇固定 M02 必须实现的列名、类型、约束与索引。两者冲突时业务规则以模块文档为准、列名以本篇为准，回到本篇统一改名而不是各自另立。
 
 ### 19.2.3 ORM 模型与 DTO
 
@@ -212,7 +212,7 @@ class BaseRepository(Generic[T]):
 
 规则：读查询一律经 `_scoped()`、`insert()` 一律经基类 `_assign_scope()` 覆写 `workspace_id`（忽略客户端传入值）；`core.users` 是无 `workspace_id` 的全局表，只允许 `get_by_id` / `get_by_email` / `set_active`，不提供跨租户列表扫描。`workspace_id` 为 `None` 时**直接抛错**而非返回全量，避免「漏过滤」静默变成越权。
 
-**分页与排序白名单**：`page ≥ 1`，`page_size` 默认 20、上限 100，超限截断为 100 而不报错；`total` 用独立 `count()` 查询，不用 `len(items)` 估算。白名单：`users` → `created_at`、`display_name`、`email`；`workspaces` → `created_at`、`name`、`slug`；`projects` → `created_at`、`updated_at`、`name`、`due_date`、`status`、`progress`；`members` → `joined_at`、`role`；其余资源在 20—24 篇各自登记。非白名单字段一律 `10001`。任何排序都追加 `id` 作兜底键（`ORDER BY <field> [DESC], id`），保证同值行翻页不重不漏。
+**分页与排序白名单**：`page ≥ 1`，`page_size` 默认 20、上限 100，超限截断为 100 而不报错；`total` 用独立 `count()` 查询，不用 `len(items)` 估算。白名单：`users` → `created_at`、`display_name`、`email`；`workspaces` → `created_at`、`name`、`slug`；`projects` → `created_at`、`updated_at`、`name`、`due_date`、`status`、`progress`；`members` → `joined_at`、`role`；其余资源在 20—25 篇各自登记。非白名单字段一律 `10001`。任何排序都追加 `id` 作兜底键（`ORDER BY <field> [DESC], id`），保证同值行翻页不重不漏。
 
 **乐观并发的取舍**：不引入 `version` 列。只对项目状态流转、成员角色变更两类关键写操作采用**时间戳条件更新**——客户端回传 `expected_updated_at`，Repository 带进 `WHERE`，`rowcount == 0` 即判定冲突并返回 `20006`；其余写操作 last-write-wins，靠 `audit.audit_logs` 的 `before`/`after` 追溯。理由：单 Workspace 内并发写概率低，为全表加版本列会同时增加 Plane 同步与迁移负担，收益不足。
 
@@ -241,7 +241,7 @@ class BaseRepository(Generic[T]):
 | `APP_MODE` | `demo` | `live` 用真实外部适配器，`demo` 全本地实现（18 §18.6） |
 | `DB_POOL_SIZE` / `DB_MAX_OVERFLOW` | `10` / `20` | 仅 PostgreSQL 生效，配 `pool_pre_ping=True`、`pool_recycle=1800`；`DB_ECHO` 打印 SQL，仅本机排障 |
 
-**双方言与 `schema_translate_map`**：模型与迁移里 Schema 写真实名（`{"schema": "core"}`），只有 SQLite 引擎在**执行选项**层把 7 个 Schema 映射为 `None`（18 §18.7.3），所以同一份模型、同一份查询两种方言都能跑；映射对 DDL 同样生效，`create_all` 建出的是无前缀同名表。跨方言不可用能力（部分索引、`GIN`、`gen_random_uuid()`）已在 §19.2 表格注明「SQLite 侧省略」，由 Python 逻辑或 `CHECK` 补齐同等约束。
+**双方言与 `schema_translate_map`**：模型与迁移里 Schema 写真实名（`{"schema": "core"}`），只有 SQLite 引擎在**执行选项**层把 7 个 Schema 映射为 `None`（18 §18.7.3），所以同一份模型、同一份查询两种方言都能跑；映射对 DDL 同样生效，`create_all` 建出的是无前缀同名表。跨方言不可用能力（部分索引、`GIN`、`gen_random_uuid()`）在 §19.2 表格中均标注为 PG 专有，SQLite 侧改由 Python 逻辑或 `CHECK` 补齐同等约束。
 
 ```python
 SCHEMAS = ("core", "memory", "collab", "risk", "integration", "agent", "audit")
@@ -317,4 +317,5 @@ def build_engine(url: str, *, echo: bool = False) -> AsyncEngine:
 - **demo 种子数据**（`backend/app/db/seed.py`，`APP_MODE=demo` 时幂等写入）：1 个 Workspace（`烽火台演示`，slug `demo`）、3 个用户（依次为 `owner` / `admin` / `member`）、2 个项目（`智慧园区` 进行中、`数据中台` 已暂停）、约 30 个任务（经 `integration.external_objects` 映射到本地 Plane 适配器，其中 4 个逾期）、覆盖六类风险的若干 `risk_snapshots`（至少各一条 `high` 与 `critical`）、2 场会议配 5 条行动项与 3 条决策、8 条 `memory_items` 及其来源与关系、1 个 `connectors` 行与 1 条 `webhook_events`。种子必须让 18 §18.2 的四大演示流程（Dashboard 总览、任务引擎、风险预警、协同与记忆）都能一次跑通，且重复执行不产生重复数据。
 - **索引与性能**：列表接口 P95 ≤ 300ms（18 §18.8.3）。每张表索引不超过 3 个；禁止 `%LIKE%` 模糊前缀查询，`q` 只做 `ILIKE '%kw%'` 时限定在 `name` / `title` 且由上层限制结果集大小；分页固定 `LIMIT/OFFSET`，`total` 单独 `count()`，不做 `len()` 估算；批量写（`risk_snapshots` 快照、`action_items` 抽取）用单条 `insert().values([...])`，禁止循环内逐条 `commit`；列表页取关联数据统一 `selectinload`，避免 N+1。
 - **迁移顺序**：`001`—`009` 是 DDL 基线（新建库用），`alembic revision --autogenerate` 生成的初始迁移须与 `003`—`008` 逐列对齐，二者不一致时以 `009` 之后的迁移为准并回改基线；此后每次变更一个迁移文件、`downgrade()` 与 `upgrade()` 同时提交；正式环境禁止手工改表，`demo` 环境禁止用迁移脚本初始化（走 `create_all` + 种子）。
+- **命名规范**：表名小写复数且全局唯一（`users`、`workspace_members`、`risk_snapshots`），列名 `snake_case`；约束与索引由 `MetaData(naming_convention=...)` 统一生成（`pk_%(table_name)s`、`fk_%(table_name)s_%(column_0_name)s`、`uq_%(table_name)s_%(column_0_N_name)s`、`ck_%(table_name)s_%(constraint_name)s`、`ix_%(table_name)s_%(column_0_N_name)s`），手写具名索引沿用 §19.2 的 `ix_<表>_<用途>` 形式；迁移文件名 `YYYYMMDDHHMM_<动词>_<对象>.py`，与模型改动同一提交。
 - **禁止事项**：Repository 之外出现 `session`；service 里 `commit()`；用 `text()` 拼 SQL 字符串（必须参数化或走 ORM 表达式）；把 `credential_ref` 以外的密钥写进任何表（`integration.connectors` 只存引用）；为了让测试通过而放宽 `workspace_id` 过滤。

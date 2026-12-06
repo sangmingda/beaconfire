@@ -74,7 +74,8 @@ class RecalculateResult(ApiModel):
 | `id` / `workspace_id` | UUID / UUID | PK / NOT NULL, FK `core.workspaces` | 隔离边界 |
 | `run_id` | varchar(64) | NOT NULL | 批次号，幂等键组成 |
 | `object_type` / `object_id` / `project_id` | varchar(16) / UUID / UUID | NOT NULL / NULL | `task` / `project` / `milestone`；`project_id` 供按项目过滤 |
-| `risk_score` / `level` | numeric(4,1) / varchar(8) | NOT NULL, CHECK 0—100 | 综合分与等级 |
+| `risk_score` / `level` | numeric(4,1) / varchar(8) | NOT NULL, CHECK 0—100 | 综合分与等级；DB 存小写 `low` / `medium` / `high` / `critical`，DTO 用 `Low` / `Medium` / `High` / `Critical`（映射见 §22.2.4） |
+| `primary_risk_type` | varchar(16) | NOT NULL | 综合分贡献最高者 `argmax(wᵢ·sᵢ)`，并列按 §22.4.3 固定顺序；供 M03 `top_risk_type` 与预警归属 |
 | `weights` | jsonb | NOT NULL | 计算时实际生效的六项权重 |
 | `sub_scores` | jsonb | NOT NULL | `RiskSubScores` 全量（含 `inputs`/`evidence`/`formula_id`） |
 | `data_quality` | jsonb | NOT NULL | `DataQuality`；`insufficient` 行禁止写入 |
@@ -89,11 +90,12 @@ class RecalculateResult(ApiModel):
 |---|---|---|---|
 | `id` / `workspace_id` | UUID / UUID | PK / NOT NULL | |
 | `object_type` / `object_id` | varchar(16) / UUID | NOT NULL | 同快照 |
-| `risk_type` | varchar(16) | NOT NULL | 六类之一 |
-| `level` / `score` | varchar(8) / numeric(4,1) | NOT NULL | 当前等级与触发分 |
-| `status` | varchar(16) | NOT NULL, DEFAULT `open` | 见 §22.5 |
+| `risk_type` | varchar(16) | NOT NULL | 六类之一；取 `snapshot.primary_risk_type`（§22.4.3 并列顺序），一个对象同一时刻只对「主风险」开预警，避免六条同源预警 |
+| `level` / `score` | varchar(8) / numeric(4,1) | NOT NULL | 当前等级与触发分；等级同样 DB 存小写、DTO 大写（§22.2.4） |
+| `title` / `detail` | varchar(200) / text | NOT NULL / NULL | 人读标题（如「T-102 · 王芳 · 预计延期 4 天」）与依据明细，由引擎按模板生成，禁止出现空标题 |
+| `status` | varchar(16) | NOT NULL, DEFAULT `open` | 仅 `open` / `acknowledged` / `resolved`（§22.5）；19 篇 CHECK 里的 `dismissed` 与 26 篇的 `ignored` 统一落 `resolved + resolution=false_positive`（§22.2.4） |
 | `dedup_key` / `dedup_key_history` | char(64) / jsonb | NOT NULL | 键值；等级升高改 key 时旧值入 history |
-| `snapshot_id` / `assignee_id` | UUID / UUID | NOT NULL, FK `risk.risk_snapshots` / NULL | 产生它的快照；负责人用于分发 |
+| `snapshot_id` / `assignee_id` | UUID / UUID | NOT NULL, FK `risk.risk_snapshots` / NULL | 产生它的快照（19 篇列名 `risk_snapshot_id`，本章用 `snapshot_id`，见 §22.2.4）；`assignee_id` 用于分发 |
 | `occurrence_count` | int | NOT NULL DEFAULT 1 | 同一 key 命中次数 |
 | `first_seen_at` / `last_seen_at` | timestamptz | NOT NULL | 首次 / 最近命中 |
 | `level_changed_at` | timestamptz | NULL | 最近一次等级升高时间 |
@@ -102,6 +104,22 @@ class RecalculateResult(ApiModel):
 | `run_id` / `created_at` / `updated_at` | varchar(64) / timestamptz | NOT NULL | 最近命中的批次；审计时间戳 |
 
 索引：部分唯一索引 `uq_alerts_dedup (workspace_id, dedup_key) WHERE status <> 'resolved'`；`ix_alerts_feed (workspace_id, status, level, last_seen_at DESC)`；`ix_alerts_object (workspace_id, object_type, object_id, status)`。
+
+### 22.2.4 与 19 篇表结构的对齐
+
+[19](19-core-data.md) §19.2.2 是 DDL 出口，并明文约定「业务规则以模块文档为准、列名以本篇为准」。本章的落地差异逐条登记，避免两篇各自另立：
+
+| 项 | 19 篇现状 | 本章落地 | 处理 |
+|---|---|---|---|
+| 快照粒度 | 一行一 `(object, risk_type)`，`task_external_id` + `risk_type NOT NULL` | 一行一对象，六项子分进 `sub_scores`，主风险进 `primary_risk_type` | 本章为准：一行装多子分才能让综合分与阈值只算一次；19 去掉 `risk_type NOT NULL`，任务侧 `task_external_id` 由 `object_id` 承接（存 Plane external id） |
+| 分值列名 | `score` | `risk_score` | 本章为准：20 篇 DTO 与 27 篇断言均写 `risk_score`，19 统一改名而不是并存 |
+| 追溯列 | 仅 `factors` / `sources` JSONB | 拆成 `weights` / `sub_scores` / `data_quality` 三列 | 三列各有独立过滤需求（如按 `data_quality.level` 筛），不塞进单个 JSONB |
+| 幂等 | 无 `run_id` | 新增 `run_id` + `uq_snapshots_run` | 27 篇「同 `run_id` 重放不新增行」必需，请 19 补列 |
+| 只追加 | 声明不 UPDATE、不 DELETE | 分数不改写，但按 §22.9 到期批量清理并写审计 | 保留「历史分数不可变」这一实质，清理作为运维例外在 19 注明 |
+| 等级大小写 | CK 小写 `low` / `medium` / `high` / `critical` | DB 小写、DTO 大写，`level_db = level.lower()` | 本章为准：20 / 26 篇与原型 `s2-risk.js` 均大写；读取时由 Repository 统一转大写 |
+| 预警键 | `dedup_key VARCHAR(160)` | `dedup_key char(64)`（sha256 hex） | 采用 19 的 160 上限，唯一索引改部分索引（§22.2.3），预留前缀式键扩展 |
+| 预警状态 | CK 含 `dismissed` | 三态，忽略语义 = `resolved + resolution=false_positive` | 本章为准：状态越少越可测；26 篇前端 `ignored` 同步改为 `resolved` + 处置原因 |
+| 预警字段 | `title` / `detail` / `risk_snapshot_id` | 同名补齐，`risk_snapshot_id` 即 `snapshot_id` | 以 19 列名为准，本章只改别名 |
 
 ## 22.3 函数接口
 

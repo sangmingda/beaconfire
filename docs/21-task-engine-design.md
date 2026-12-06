@@ -16,7 +16,7 @@
 1. **生成草案 ≠ 创建任务**。`create_draft` 只写 `agent.task_drafts`，不调用 `create_tasks`；草案里的 `T-101` 是展示序号，不是 Plane 任务 ID。
 2. **确认前绝不写 Plane**。任何路径（含重试、补数据、二次生成、批处理）必须先通过 `status == confirmed` 校验。
 3. **模型输出仅供参考**。优先级、工期、负责人带 `suggestion=true` 与 `trace`；用户编辑过的字段（`edited_fields[]`）在重算时不得被覆盖。
-4. **缺输入返回数据不足**。`RemainingEffort` 无法取得时返回 `10007`，禁止用经验值兜底出不存在的工期。
+4. **缺输入返回数据不足**。`RemainingEffort` 无法取得时**禁止**用经验值兜底：草案照常返回且 `duration=null` + note `duration_insufficient`；需要确定性工期的下游（M05 风险引擎）调用 `estimate_duration` 时按 18 §18.4.4 收到 `10007`。
 5. **记忆仅作辅助**。`MemoryAdapter` 命中只进 `context_refs` / `trace.sources`，不参与评分公式，也不当作任务事实。
 6. **无跨 Workspace 访问**。所有查询强制带 `workspace_id`；越权按不存在处理（`40002`），不泄露存在性。
 
@@ -36,15 +36,19 @@ class DependencyType(StrEnum): EXPLICIT, SIMILAR, MANUAL = "explicit", "similar"
 | DTO | 字段（类型 + 约束） |
 |---|---|
 | `TaskDraftRequest` | `raw_text: str`(3—2000 字)、`project_id: UUID`(属于当前 Workspace)、`planned_finish: date\|None`(缺省→Urgency 中性基线)、`remaining_effort: float\|None`(人日，缺省由子任务估时求和)、`skill_tags: list[str]`、`use_llm: bool`(False 强制规则实现) |
-| `PriorityBreakdown` | `business_impact_raw/urgency_raw/dependency_raw/risk_raw: float`(各 0—100，1 位)、`weights: dict`(默认 `{bi:0.35,ug:0.25,dp:0.20,rk:0.20}`)、`weighted: dict`(四因子乘权重，6 位)、`score: float`(0—100，1 位)、`priority: Priority`、`reasons: list[str]`(每因子一条中文说明，含命中词与计数)、`algorithm_version: str`(`priority-score/v1`) |
+| `PriorityBreakdown` | `business_impact_raw/urgency_raw/dependency_raw/risk_raw: float`(各 0—100，1 位)、`weights: dict`(默认 `{bi:0.35,ug:0.25,dp:0.20,rk:0.20}`，序列化 6 位如 `0.350000`)、`weighted: dict`(四因子乘权重，6 位)、`score: float`(0—100，1 位)、`priority: Priority`、`reasons: list[str]`(每因子一条中文说明，含命中词与计数)、`algorithm_version: str`(`priority-score/v1`) |
 | `DurationEstimate` | `remaining_effort: float`、`productivity: float`(人日/天)、`predicted_remaining_days: float`(1 位)、`predicted_finish: date`、`planned_finish: date\|None`、`delay_days: float`(>=0，1 位)、`source: str`(`explicit`/`derived_from_subtasks`)、`degraded: bool`、`algorithm_version: str`(`duration/v1`) |
 | `OwnerSuggestion` | `user_id: UUID`、`display_name: str`、`score: float`(0—100，1 位)、`skill_hit: bool`、`open_tasks: int`、`recent_similar: int`、`low_confidence: bool`(全员 `skill_hit=false` 时 True)、`reasons: list[str]` |
 | `SubtaskDraft` | `seq: int`(1 起，草案内稳定)、`display_key: str`(`T-101`，仅展示)、`title: str`(<=30 字，`{模块}{交付物}`)、`acceptance_criteria: str`、`owner_user_id: UUID\|None`、`estimate_days: float`(0.5 倍数，0<x<=5.0)、`priority: Priority`、`status: SubtaskStatus`(默认 `PROPOSED`) |
 | `DependencyEdge` | `from_seq: int`、`to_task_id: str\|None`、`type: DependencyType`、`confidence: float`(0—1，6 位)、`matched_terms: list[str]` |
 | `TaskDraft` | `id/workspace_id/project_id`、`raw_text`、`status: DraftStatus`、`subtasks: list[SubtaskDraft]`、`priority: PriorityBreakdown`、`duration: DurationEstimate\|None`(缺输入为 None)、`dependencies: list[DependencyEdge]`、`owner_suggestions: list[OwnerSuggestion]`、`context_refs: list[SourceRef]`(记忆命中等辅助来源)、`edited_fields: list[str]`(如 `subtasks.2.estimate_days`)、`degraded: bool`、`version: int`(乐观锁)、`expires_at: datetime`、`trace: Trace` |
 | `DraftConfirmRequest` | `expected_version: int`、`owner_overrides: dict[int,UUID]`(seq→user)、`estimate_overrides: dict[int,float]`(seq→天，>0)、`priority_override: Priority\|None`、`removed_seqs: list[int]`(软删)、`idempotency_key: str`(必填，须与请求头一致) |
+| `SubtaskPatch` | `seq: int`(必填，须存在)、`title: str\|None`(<=30 字)、`acceptance_criteria: str\|None`、`estimate_days: float\|None`(0.5 倍数，0<x<=5.0)、`owner_user_id: UUID\|None`、`priority: Priority\|None` |
+| `DraftPatch` | `subtasks: list[SubtaskPatch]`、`removed_seqs: list[int]`、`priority_override: Priority\|None`、`planned_finish: date\|None`、`expected_version: int`(必填)；`raw_text` 与 `project_id` **不可改**，出现即 `10001` |
 | `TaskDTO` | `id: str`(Plane external id)、`workspace_id`、`project_id`、`title`、`description: str\|None`、`status: str`(Plane 原生状态名，不映射枚举)、`priority: Priority\|None`、`owner_user_id: UUID\|None`、`estimate_days: float\|None`、`planned_finish: date\|None`、`draft_id: UUID\|None`(溯源)、`trace` |
 | `TaskListQuery` | `project_id`、`status: list[str]`、`priority: list[Priority]`、`owner_user_id`、`q: str\|None`(标题 LIKE)、`sort: str`(白名单 `created_at`/`-created_at`/`title`/`-title`/`planned_finish`，默认 `-created_at`)、`page`(默认 1)、`page_size`(默认 20，上限 100) |
+字段名以本篇为准：[27 验收测试](27-alpha-testing.md) 中的 `duration_estimate` / `owner_suggestion` 分别对应 `estimate_days` / `owner_user_id`（草案级建议列表为 `owner_suggestions`，按 `owner_user_id` 索引）；同一字段两篇不得各写一套名。
+
 ### 21.2.3 存储取舍
 
 | 对象 | 落库位置 | 理由 |
@@ -54,7 +58,7 @@ class DependencyType(StrEnum): EXPLICIT, SIMILAR, MANUAL = "explicit", "similar"
 | 任务事实 | 不落业务表，读走 `PlaneConnector` | Plane 是任务唯一事实源。本平台只存映射 `integration.external_objects(object_type='plane_task', local_ref=draft_id, external_id=plane_task_id)`；`demo` 模式由 `LocalPlaneAdapter` 读写同一映射表，语义与 Plane 一致（18 §18.6.1） |
 | 幂等键 | `integration.idempotency_keys` | 存 `key/scope/request_hash/response_snapshot`，供确认重放 |
 
-`agent.task_drafts` 列：`id`、`workspace_id`、`project_id`、`raw_text`、`status`、`subtasks`、`breakdown`、`duration`、`dependencies`、`owner_suggestions`、`edited_fields`、`degraded`、`version`、`expires_at`、`run_id`、`created_at`、`updated_at`；索引 `(workspace_id, project_id, created_at desc)`、`(status, expires_at)`。
+`agent.task_drafts` 列：`id`、`workspace_id`、`project_id`、`raw_text`、`status`、`subtasks`、`breakdown`、`duration`、`dependencies`、`owner_suggestions`、`edited_fields`、`degraded`、`version`、`expires_at`、`run_id`、`created_at`、`updated_at`；索引 `(workspace_id, project_id, created_at desc)`、`(status, expires_at)`。该表是 [09 数据库设计](09-database.md) §9.3 表清单之外的新增表（09 只列了 `agent.agent_runs`/`agent.agent_tool_calls`），须在 09 与 19 篇迁移中补登记；登记前以本节列定义为唯一口径。
 
 ## 21.3 函数接口
 ```python
@@ -66,7 +70,7 @@ class TaskDraftService:
 
     async def create_draft(self, *, workspace_id: UUID, actor_id: UUID,
                            req: TaskDraftRequest) -> TaskDraft: ...
-        # 生成草案，不写 Plane；remaining_effort 不可得 → 10007，duration=None
+        # 生成草案，不写 Plane；工期缺输入 → duration=None + note（10007 只由 estimate_duration 抛给下游）
     async def get_draft(self, *, workspace_id: UUID, draft_id: UUID) -> TaskDraft: ...
         # 不存在/越权 → 40002；超 TTL → 落库 expired 后抛 40001
     async def update_draft(self, *, workspace_id: UUID, draft_id: UUID, actor_id: UUID,
@@ -85,9 +89,9 @@ class TaskDraftService:
 
 | # | 方法 | 路径 | 入参 | 出参 | 错误码 |
 |---|---|---|---|---|---|
-| 1 | POST | `/api/v1/tasks/draft` | body `TaskDraftRequest`；`X-Workspace-Id`、`Idempotency-Key`(可选) | `TaskDraft` | 10001/10007/10008/10011/40009/40010/40013 |
+| 1 | POST | `/api/v1/tasks/draft` | body `TaskDraftRequest`；`X-Workspace-Id`、`Idempotency-Key`(可选) | `TaskDraft` | 10001/10008/10011/40009/40010/40013 |
 | 2 | GET | `/api/v1/tasks/drafts/{draft_id}` | path `draft_id` | `TaskDraft` | 40001/40002/10011 |
-| 3 | PATCH | `/api/v1/tasks/drafts/{draft_id}` | body `DraftPatch`+`expected_version` | `TaskDraft` | 10001/40002/40005/40006/40012/40013 |
+| 3 | PATCH | `/api/v1/tasks/drafts/{draft_id}` | body `DraftPatch`+`expected_version` | `TaskDraft` | 10001/40002/40005/40006/40011/40012/40013 |
 | 4 | POST | `/api/v1/tasks/drafts/{draft_id}/confirm` | body `DraftConfirmRequest`；`Idempotency-Key`(必填) | `TaskConfirmResult` | 10005/40001/40002/40005/40007/40008/40011/40012/40013 |
 | 5 | GET | `/api/v1/tasks` | query `TaskListQuery` | `Page[TaskDTO]` | 10001/10008/10011 |
 | 6 | GET | `/api/v1/tasks/{id}` | path `id`（Plane external id） | `TaskDTO` | 40002/40014/10008 |
@@ -154,7 +158,7 @@ PriorityScore = round1(BI*0.35 + UG*0.25 + DP*0.20 + RK*0.20)
 | 权重和校验 | `abs(sum(w)-1.0) > 1e-6` 或任一 `w < 0` → 启动即抛 `40010` |
 | 权重可配置 | 由 `PRIORITY_WEIGHTS` 注入，默认 0.35/0.25/0.20/0.20，函数体内不得硬编码 |
 | 历史不回溯 | `weights` + `algorithm_version` 快照进 `breakdown`；改配置只影响新草案 |
-| 分档 | `>=80.0`→P0；`60.0—79.9`→P1；`40.0—59.9`→P2；`<40.0`→P3（含下界不含上界） |
+| 分档 | `>=80.0`→P0（界面「紧急」）；`60.0—79.9`→P1（「高」）；`40.0—59.9`→P2（「中」）；`<40.0`→P3（「低」）（含下界不含上界） |
 ### 21.4.7 工期估算
 ```text
 Productivity = Σ(completed_effort_90d) / Σ(active_days_90d)      # 人日/天
@@ -163,11 +167,13 @@ PredictedFinish        = today + timedelta(days=ceil(PredictedRemainingDays))
 DelayDays              = round1(max(0.0, (PredictedFinish - PlannedFinish).days))
 ```
 
-`RemainingEffort` 优先级：显式值 > `Σ subtasks.estimate_days`（`source="derived_from_subtasks"`）。
+`RemainingEffort` 取值优先级：显式传入 > `Σ subtasks.estimate_days`（后者记 `source="derived_from_subtasks"`）；两者都为 0 视为缺输入。
+
+`ceil` 的理由：把 `PredictedRemainingDays` 向上取整到日历日（`0.4` → 1 天），保证对外承诺的完成日不早于计算值；除这一取整外与 04 §4.5、05 §5.3 同式。
 
 | 异常 | 处理 |
 |---|---|
-| 无显式值且子任务估时和为 0 | `10007`，`missing=["remaining_effort"]`，不产出 `duration` |
+| 无显式值且子任务估时和为 0 | `estimate_duration` 抛 `10007`（`missing=["remaining_effort"]`）；`create_draft` 捕获后 `duration=None`、`degraded=true`、note `duration_insufficient` |
 | `<= 0` 或 `> 1000` | `40003` |
 | `Productivity <= EPSILON` 且 `PRODUCTIVITY_FALLBACK=default` | 取 `PRODUCTIVITY_DEFAULT`，`degraded=true`，note `productivity_fallback` |
 | 同上且 `=strict` | `40004`，不估算 |
@@ -187,6 +193,9 @@ DelayDays              = round1(max(0.0, (PredictedFinish - PlannedFinish).days)
 
 - 分句无动词 → 不生成子任务，记入 `unsplittable[]`；全部分句无动词 → 生成 1 条兜底子任务（`raw_text` 截 30 字，估时 0.5），`degraded=true`，note `no_verb_fallback`。
 - 超过 `SUBTASK_MAX=12` → 截断至 12 条，note `subtasks_truncated`；标题相似度 `>= 0.85` → 合并，保留 `seq` 较小者。
+- **通道拆条**（规则实现专用，保证「一句话多件事」不塌成一条）：分句同时命中通道词 `CHANNELS={微信, 企业微信, 钉钉, 邮件, 短信, Webhook}` 与通知类词 `{通知, 推送, 接入, 告警}` 时，该分句固定产出 2 条：① `title="通知渠道抽象层"`、`estimate_days=1.5`；② `title="{通道}通知接入"`、`estimate_days=1.0`；两条优先级均继承父级，命中多个通道时按 `CHANNELS` 表序取首个，其余丢弃。
+- `seq` 按「分句序 → 拆条序」严格递增，`display_key = f"T-{100+seq}"`（如 1 → `T-101`），用户可见序号与原型一致。
+- 原型样例「下个版本要给风险引擎加上微信通知，先做告警聚合，避免同一任务重复提醒」规则实现产出 3 条：`T-101 告警聚合`、`T-102 通知渠道抽象层`、`T-103 微信通知接入`，第 3 句无动词入 `unsplittable`；原型的第 4 条「预警推送策略与静默时段」只能来自 LLM 分支或用户手动新增，规则实现**不得**虚构。
 
 **LLM 实现**：`llm.complete(purpose="task_breakdown", json_schema=SubtaskDraftListSchema, temperature=0.2, timeout_s=30)`；schema 字段名、类型、必填性与 `list[SubtaskDraft]` **完全一致**（`seq`、`display_key` 由服务端后置生成，不采信模型值）。下列任一情况回落规则实现并置 `degraded=true`：抛 `LLMUnavailableError`、`data is None`、Pydantic 校验失败、子任务为空、`use_llm=False`。两条路径产出必须过同一个 `SubtaskDraft` 模型校验，禁止两套结构。
 ### 21.4.9 依赖检测
@@ -266,12 +275,14 @@ OwnerScore    = round1(100 * (0.5*SkillHit + 0.3*LoadScore + 0.2*RecentSimilar))
 | `40008` | 503 | `PLANE_SYNC_FAILED` | Plane 创建/映射失败 | 原样重试（幂等） |
 | `40009` | 422 | `RAW_TEXT_INVALID` | 去空白后 <3 字或 >2000 字 | 修正输入 |
 | `40010` | 500 | `PRIORITY_WEIGHTS_INVALID` | 权重和 ≠1 或存在负值 | 改配置 |
-| `40011` | 422 | `SUBTASK_SET_INVALID` | 有效子任务 0 条或 >12 条 | 修正后确认 |
+| `40011` | 422 | `SUBTASK_SET_INVALID` | 有效子任务 0 条、>12 条，或 patch/confirm 引用不存在的 `seq` | 修正后重试 |
 | `40012` | 403 | `FIELD_PERMISSION_DENIED` | 无权限改负责人/截止日 | 申请授权 |
 | `40013` | 422 | `OWNER_NOT_IN_WORKSPACE` | `owner_user_id` 非成员 | 重选负责人 |
 | `40014` | 404 | `TASK_NOT_FOUND` | Plane 无该任务且无本地映射 | 回列表 |
 
-工期缺输入沿用 18 的通用码 `10007 DATA_INSUFFICIENT`（HTTP 200，`data.missing` 给出缺失字段）。
+工期缺输入沿用 18 的通用码 `10007 DATA_INSUFFICIENT`，但**只由 `estimate_duration` 抛出**：`create_draft` 捕获后降级为 `duration=None` + note，REST 创建接口恒 `code=0`；下游（M05 风险引擎）拿到 `10007` 后按 18 §18.4.4 记数据不足，两者语义一致、互不冒充。
+
+跨篇语义差异（已上报总纲）：[26 前端设计](26-frontend-design.md) 把 `40012/40013` 读作「LLM 不可用」；本篇中 LLM 不可用属**降级**（`degraded=true`、`code=0`），不占用错误码，`40012=FIELD_PERMISSION_DENIED`、`40013=OWNER_NOT_IN_WORKSPACE` 以本篇为准。`40001` 额外在 `detail.expired_at` 给出计算出的过期时刻（与 27 篇 AT 的断言一致）。
 
 | 降级场景 | 结果 | 禁止 |
 |---|---|---|
@@ -296,7 +307,7 @@ OwnerScore    = round1(100 * (0.5*SkillHit + 0.3*LoadScore + 0.2*RecentSimilar))
 | UT-M04-011 | `Productivity=0`，`fallback=strict` | 抛 `40004`，`duration=None` | §21.4.7 |
 | UT-M04-012 | `Productivity=1e-9`，`effort=1.0` | 天数截断 1000.0 + note `duration_capped` | §21.4.7 |
 | UT-M04-013 | `predicted=06-20`，`planned=06-30` / `planned` 缺省 | 均 `DelayDays=0.0`（非负） | §21.4.7 |
-| UT-M04-014 | 缺 `remaining_effort` 且子任务估时和为 0 / `remaining_effort=-2` | 抛 `10007`（`missing` 列表给出字段） / 抛 `40003` | §21.4.7 |
+| UT-M04-014 | 缺 `remaining_effort` 且子任务估时和为 0 / `remaining_effort=-2` | 草案 `code=0`、`duration=None`、note `duration_insufficient`，`estimate_duration` 抛 `10007` / 抛 `40003` | §21.4.7 |
 | UT-M04-015 | 「把文档整理一下」全分句无动词 | 1 条兜底子任务，`degraded=true`，note `no_verb_fallback` | §21.4.8 |
 | UT-M04-016 | 3 分句中 1 句无动词 / 子任务 13 条 | 2 条子任务 + `unsplittable` 1 条 / 截断为 12 条 | §21.4.8 |
 | UT-M04-017 | `LLMProvider` 抛 `LLMUnavailableError` | 规则草案，`degraded=true`，HTTP 200 | §21.4.8/§21.7 |
@@ -308,6 +319,7 @@ OwnerScore    = round1(100 * (0.5*SkillHit + 0.3*LoadScore + 0.2*RecentSimilar))
 | UT-M04-023 | 草案属 Workspace A，用 B 的上下文 `get_draft` | 抛 `40002`，不泄露存在性 | §21.1/§21.2.3 |
 | UT-M04-024 | Plane 首次失败，重试成功 | 先 `sync_failed`+`40008`，后 `synced`，`external_key` 不变 | §21.7 |
 | UT-M04-025 | 已 `confirmed` 时 PATCH 子任务 | 抛 `40006` | §21.5 |
+| UT-M04-026 | 原型样例一原文（3 分句，含「微信」「通知」） | 3 条子任务，`display_key` 依次 `T-101/T-102/T-103`，标题集合 `{告警聚合, 通知渠道抽象层, 微信通知接入}`，第 3 句入 `unsplittable` | §21.4.8 通道拆条 |
 
 ## 21.9 实现注意事项
 1. **确认幂等**：先读写 `integration.idempotency_keys`（`scope=confirm:{draft_id}`）；命中且 `request_hash` 相同直接回放 `response_snapshot`、不再调用 Plane；命中但 hash 不同 → `10005`；未命中先写 `IN_PROGRESS` 占位再调 Plane，失败删占位以允许重试。整条路径在草案行锁（`SELECT ... FOR UPDATE`）内完成，防止并发双写。
