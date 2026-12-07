@@ -114,6 +114,37 @@ async def test_memory_list_filter_and_missing_get(client, workspace) -> None:
 
 
 @pytest.mark.contract
+async def test_memory_sources_come_from_table(client, workspace) -> None:
+    """记忆必须可追溯（docs/07）：来源取自 `memory.memory_sources`，不是拍脑袋拼的。"""
+    item = await _write_memory(client, "决策：来源必须落库可追溯", memory_type="decision")
+    memory_id = uuid.UUID(item["id"])
+
+    async with session_scope() as session:
+        session.add(
+            models.MemorySource(
+                workspace_id=workspace["workspace"].id,
+                memory_item_id=memory_id,
+                source_type="platform_project",
+                label="烽火台平台 · 测试来源",
+            )
+        )
+        await session.commit()
+
+    listed = (await client.get("/api/v1/memories")).json()["data"]["items"]
+    row = next(i for i in listed if i["id"] == item["id"])
+    assert row["sources"] == [
+        {"type": "platform_project", "id": None, "label": "烽火台平台 · 测试来源"}
+    ], f"列表页来源应来自 memory_sources 表，实际 {row['sources']}"
+
+    searched = (
+        await client.post("/api/v1/memories/search", json={"query": "来源必须落库可追溯"})
+    ).json()["data"]["items"]
+    assert searched, "刚写入的记忆应能检索到"
+    assert searched[0]["source"]["label"] == "烽火台平台 · 测试来源"
+    assert searched[0]["source"]["type"] == "platform_project"
+
+
+@pytest.mark.contract
 async def test_plane_webhook_duplicate_is_idempotent(client, workspace) -> None:
     event = {
         "event_id": "evt-001",

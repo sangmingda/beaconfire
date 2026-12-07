@@ -18,7 +18,7 @@ from ..core.clock import get_clock
 from ..models.collab import ActionItem, Decision, Meeting
 from ..models.core import Project, User, Workspace, WorkspaceMember
 from ..models.integration import Connector, ExternalObject
-from ..models.memory import MemoryItem
+from ..models.memory import MemoryItem, MemorySource
 from ..models.risk import Alert, RiskSnapshot
 
 WORKSPACE_SLUG = "beaconfire"
@@ -184,11 +184,7 @@ async def seed(session: AsyncSession) -> dict[str, Any]:
         held_at=now - timedelta(days=1, hours=2),
         transcript="李明：告警聚合规则设计本周必须收口。王芳：通知渠道抽象层依赖企业微信接口，预计周五完成。陈宇：预警推送要加静默时段。",
         summary="评审确认告警聚合与通知渠道两条主线，补充静默时段需求。",
-        participants=[
-            {"name": "李明", "role": "主持"},
-            {"name": "王芳", "role": "记录"},
-            {"name": "陈宇", "role": "参与"},
-        ],
+        participants=["李明", "王芳", "陈宇"],
     )
     session.add(meeting)
     await session.flush()
@@ -227,21 +223,32 @@ async def seed(session: AsyncSession) -> dict[str, Any]:
         )
 
     for memory_type, content, importance in MEMORIES:
+        item = MemoryItem(
+            workspace_id=ws.id,
+            project_id=projects["BF"].id,
+            memory_type=memory_type,
+            content=content,
+            # 与 M07 服务层同一算法：sha256(normalized_text)（docs/24 §24.4.2）。
+            content_hash=hashlib.sha256(" ".join(content.split()).encode("utf-8")).hexdigest(),
+            importance=Decimal(str(importance)),
+            confidence=Decimal("0.80"),
+            status="active",
+            review_status="approved",
+            metadata_={"source": "seed"},
+        )
+        session.add(item)
+        await session.flush()
+        # 每条记忆都必须可追溯（docs/07），种子数据也不例外地挂一条来源。
         session.add(
-            MemoryItem(
+            MemorySource(
                 workspace_id=ws.id,
-                project_id=projects["BF"].id,
-                memory_type=memory_type,
-                content=content,
-                # 与 M07 服务层同一算法：sha256(normalized_text)（docs/24 §24.4.2）。
-                content_hash=hashlib.sha256(" ".join(content.split()).encode("utf-8")).hexdigest(),
-                importance=Decimal(str(importance)),
-                confidence=Decimal("0.80"),
-                status="active",
-                review_status="approved",
-                metadata_={"source": "seed"},
+                memory_item_id=item.id,
+                source_type="platform_project",
+                source_id=projects["BF"].id,
+                label="烽火台平台 · 种子数据",
             )
         )
+    await session.flush()
 
     for code, score, level, risk_type, factors in (
         ("OPS", 82.5, "critical", "overdue", {"delay_days": 2, "estimate_days": 3.0, "assignee_load": 0.8}),

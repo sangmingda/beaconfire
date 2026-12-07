@@ -28,14 +28,14 @@
 | `project-row`、`project-progress`、`progress-bar`、`progress-bar-value` | 项目进度 |
 | `risk-row`、`risk-score`、`risk-missing`、`risk-filters`、`risk-filter-all`、`risk-score-breakdown`、`risk-badge` | 风险 |
 | `alert-row`、`milestone-row` | 概览列表 |
-| `query-box`、`query-submit` | 概览查询 |
+| `query-box`、`query-submit`、`query-unsupported` | 概览查询（`query-unsupported` 为不支持该指标时的提示行） |
 | `go-new-task`、`draft-row`、`draft-row-status`、`drafts-section` | 任务 |
 | `draft-project`、`draft-editor`、`draft-title`、`draft-save`、`draft-notice`、`draft-restart`、`draft-priority-badge` | 草案编辑 |
 | `subtask-table`、`subtask-checkbox` | 子任务表 |
 | `meeting-row`、`meeting-status`、`meeting-info`、`back-to-meetings` | 协作列表/详情 |
 | `minutes-panel`、`minutes-summary`、`action-list`、`action-item`、`decision-list`、`decision-item`、`decision-checkbox`、`minutes-confirm`、`minutes-result` | 会议纪要 |
 | `memory-search`、`memory-search-input`、`memory-search-submit`、`memory-result-list`、`memory-row`、`memory-source`、`memory-empty` | 记忆 |
-| `empty-state`、`error-state`、`error-message`、`error-retry`、`not-found`、`back-home` | 通用状态 |
+| `empty-state`、`error-state`、`error-message`、`error-retry`、`section-error`、`section-error-message`、`not-found`、`back-home` | 通用状态 |
 | `confirm-dialog`、`confirm-dialog-overlay`、`dialog-cancel`、`dialog-confirm` | 二次确认弹窗 |
 | `score-breakdown`、`score-breakdown-total` | 评分构成 |
 | `projects-section`、`risks-section`、`alerts-section`、`milestones-section` | 概览分区容器 |

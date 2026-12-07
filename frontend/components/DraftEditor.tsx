@@ -1,71 +1,17 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
-import { useState } from 'react';
-import { asApiError, confirmTaskDraft, patchTaskDraft } from '@/lib/api';
 import { fmtDateTime, fmtDays, fmtScore } from '@/lib/format';
-import type { ApiError, TaskDraft } from '@/lib/types';
+import type { TaskDraft } from '@/lib/types';
 import { ErrorState } from './ErrorState';
 import { RiskBadge } from './RiskBadge';
-import { SubtaskTable, type SubtaskPatch } from './SubtaskTable';
+import { SubtaskTable } from './SubtaskTable';
+import { useDraftActions } from './useDraftActions';
 
-/**
- * 草案编辑：保存后才允许「确认同步」（UT-M10-011）；
- * 未勾选任何子任务时确认按钮禁用。
- */
+/** 草案编辑：保存后才允许「确认同步」，未勾选任何子任务时确认按钮禁用。 */
 export function DraftEditor({ initial, onSynced }: { initial: TaskDraft; onSynced?: () => void }) {
-  const router = useRouter();
-  const [draft, setDraft] = useState<TaskDraft>(initial);
-  const [selected, setSelected] = useState<string[]>(initial.subtasks.map((item) => item.client_id));
-  const [dirty, setDirty] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [confirming, setConfirming] = useState(false);
-  const [error, setError] = useState<ApiError | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-
-  const patchLocal = ({ client_id, patch }: { client_id: string; patch: SubtaskPatch }) => {
-    setDraft((prev) => ({
-      ...prev,
-      subtasks: prev.subtasks.map((item) => (item.client_id === client_id ? { ...item, ...patch } : item)),
-    }));
-    setDirty(true);
-    setNotice(null);
-  };
-
-  const save = async () => {
-    setSaving(true);
-    setError(null);
-    try {
-      const saved = await patchTaskDraft(draft.id, { subtasks: draft.subtasks }, { client: true });
-      setDraft((prev) => ({ ...prev, ...saved, subtasks: saved.subtasks ?? prev.subtasks }));
-      setDirty(false);
-      setNotice('已保存，可确认同步');
-    } catch (err) {
-      setError(asApiError(err));
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const sync = async () => {
-    setConfirming(true);
-    setError(null);
-    try {
-      const result = await confirmTaskDraft(draft.id, { subtask_client_ids: selected }, { client: true });
-      setDraft((prev) => ({ ...prev, ...result }));
-      setDirty(false);
-      setNotice(result.status === 'synced' ? '已同步到任务库' : `当前状态：${result.status ?? '未知'}`);
-      onSynced?.();
-      router.refresh();
-    } catch (err) {
-      setError(asApiError(err));
-    } finally {
-      setConfirming(false);
-    }
-  };
-
-  const busy = saving || confirming;
-  const canSync = !dirty && !busy && selected.length > 0 && draft.status !== 'synced';
+  const st = useDraftActions(initial, onSynced);
+  const { draft, selected, setSelected, patchLocal, patchTitle } = st;
+  const { dirty, saving, confirming, busy, canSync, error, notice, setNotice, save, sync } = st;
 
   return (
     <div className="card" data-testid="draft-editor" data-draft-id={draft.id}>
@@ -78,7 +24,7 @@ export function DraftEditor({ initial, onSynced }: { initial: TaskDraft; onSynce
       </div>
 
       <label className="sm muted mt-3 block" htmlFor="draft-title">
-        标题
+        标题（对应草案原始描述）
       </label>
       <input
         id="draft-title"
@@ -86,12 +32,7 @@ export function DraftEditor({ initial, onSynced }: { initial: TaskDraft; onSynce
         data-testid="draft-title"
         value={draft.title}
         disabled={busy}
-        onChange={(event) => {
-          const title = event.target.value;
-          setDraft((prev) => ({ ...prev, title }));
-          setDirty(true);
-          setNotice(null);
-        }}
+        onChange={(event) => patchTitle(event.target.value)}
       />
 
       <div className="mt-3 flex flex-wrap items-center gap-3">
@@ -111,6 +52,7 @@ export function DraftEditor({ initial, onSynced }: { initial: TaskDraft; onSynce
         <SubtaskTable
           items={draft.subtasks}
           selected={selected}
+          owners={draft.owner_suggestions}
           disabled={busy}
           onToggle={(clientId, checked) => {
             setSelected((prev) => (checked ? [...prev, clientId] : prev.filter((id) => id !== clientId)));

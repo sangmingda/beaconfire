@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any, Literal, Protocol, runtime_checkable
 
 LLMPurpose = Literal[
@@ -37,6 +38,8 @@ class MemoryHit:
     importance: float
     memory_type: str
     metadata: dict[str, Any] = field(default_factory=dict)
+    confidence: float = 0.5
+    created_at: datetime | None = None
 
 
 @dataclass(slots=True)

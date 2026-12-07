@@ -5,12 +5,13 @@
 """
 from __future__ import annotations
 
+import uuid
 from datetime import datetime
 from typing import Any
 
 from sqlalchemy import Select
 
-from ..models.memory import MemoryItem
+from ..models.memory import MemoryItem, MemorySource
 from .base import BaseRepository
 
 
@@ -67,3 +68,25 @@ class MemoryItemRepository(BaseRepository[MemoryItem]):
         # 异步会话里在对象上直接读会抛 MissingGreenlet，因此统一回读一次。
         await self.session.refresh(item)
         return item
+
+
+class MemorySourceRepository(BaseRepository[MemorySource]):
+    """`memory.memory_sources` 的仓储：按记忆条目批量取来源（docs/24 §24.4.4）。"""
+
+    model = MemorySource
+    has_workspace = True
+
+    async def by_item_ids(self, item_ids: list[uuid.UUID]) -> dict[uuid.UUID, list[MemorySource]]:
+        """一次查询取回多条记忆的来源，避免列表页 N+1。"""
+        if not item_ids:
+            return {}
+        stmt = (
+            self._scoped()
+            .where(MemorySource.memory_item_id.in_(item_ids))
+            .order_by(MemorySource.created_at.asc(), MemorySource.id.asc())
+        )
+        rows = (await self.session.execute(stmt)).scalars().all()
+        grouped: dict[uuid.UUID, list[MemorySource]] = {}
+        for row in rows:
+            grouped.setdefault(row.memory_item_id, []).append(row)
+        return grouped

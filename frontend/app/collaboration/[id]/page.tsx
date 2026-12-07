@@ -36,8 +36,8 @@ export default async function MeetingPage({ params }: { params: { id: string } }
               <dl className="sm grid grid-cols-2 gap-2">
                 <dt className="muted">会议 ID</dt>
                 <dd className="num break-all">{meeting.id}</dd>
-                <dt className="muted">开始时间</dt>
-                <dd className="num">{fmtDateTime(meeting.started_at)}</dd>
+                <dt className="muted">会议时间</dt>
+                <dd className="num">{fmtDateTime(meeting.held_at)}</dd>
                 <dt className="muted">状态</dt>
                 <dd data-testid="meeting-status" data-status={meeting.status}>{meeting.status}</dd>
                 <dt className="muted">参与人</dt>

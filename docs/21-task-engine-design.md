@@ -329,3 +329,12 @@ OwnerScore    = round1(100 * (0.5*SkillHit + 0.3*LoadScore + 0.2*RecentSimilar))
 4. **日志脱敏**：`raw_text` 与记忆命中内容只记 `raw_text_hash`（sha256 前 12 位）与长度；`acceptance_criteria` 不入 INFO 日志；`Idempotency-Key` 只记后 6 位。
 5. **禁止静默补齐**：降级必须同时体现在 `degraded=true`、`trace.sources`、note 三处，前端据此显示「按规则/默认值估算」；不得只改 `degraded` 不给原因，也不得只写 note 而 `degraded=false`。
 6. **时间只走 `Clock`**：`today`、`expires_at`、`PredictedFinish` 一律取注入时钟，禁止 `datetime.now()`，否则 §21.4.3 与 §21.5 的用例无法在 `FixedClock` 下复现。
+
+### 21.9.1 实现落地的偏差登记（V1.5 收口）
+
+以下三处是 M04 落地时对 §21.2.3 的偏离，代码为准，此处登记以免文档与实现对不上：
+
+1. **幂等表并入草案行**：`integration.idempotency_keys` 未建表，确认幂等改由 `agent.task_drafts.confirm_key / confirm_request_hash / confirm_response` 三列承载。`scope` 恒为 `confirm:{draft_id}`，与草案一对一，因此不需要独立表；重放判定顺序固定为 `40002 找不到草案 → 40001 草案已过期 → 幂等记录命中 → 状态校验 → 载荷校验`。
+2. **草案补三列 + 一列 JSON**：`planned_finish`、`remaining_effort`、`skill_tags`、`context_refs`、`trace` 均落列（`database/init/008_agent_audit_tables.sql`）。`trace.data_quality.notes` 是各种降级说明的唯一收口处，只在 `duration` JSON 里放不够。
+3. **任务归属项目写进快照**：确认写 Plane 时把 `project_code` 写入 `external_objects.raw_payload`。`core.py` 的看板投影能从 `external_key` 前缀反推项目代号，但风险引擎只认 `raw_payload.project_code`，不写就会让同一批任务在看板可见、在风险引擎被静默跳过。
+

@@ -34,13 +34,38 @@ def install_middleware(app: FastAPI) -> None:
 
 
 def install_error_handlers(app: FastAPI) -> None:
-    from .errors import AppError
+    from fastapi.exceptions import RequestValidationError
+
+    from .errors import VALIDATION_FAILED, AppError
 
     @app.exception_handler(AppError)
     async def _app_error(request: Request, exc: AppError) -> JSONResponse:
         return JSONResponse(
             status_code=exc.http_status,
             content=fail(exc.code, exc.message, current_request_id(request), exc.detail),
+        )
+
+    @app.exception_handler(RequestValidationError)
+    async def _validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
+        """Pydantic 入参校验失败也走统一包络（docs/18 §18.4、§18.5 错误码 10001）。
+
+        FastAPI 默认返回 `{"detail":[...]}`，缺 `code`/`message`，前端解包会当格式异常；
+        这里把首条错误的字段名提到 `detail.field`，其余错误放 `detail.errors`。
+        """
+        errors = [
+            {"loc": [str(part) for part in err.get("loc", [])], "msg": str(err.get("msg", "")), "type": str(err.get("type", ""))}
+            for err in exc.errors()
+        ]
+        field_path = [part for part in errors[0]["loc"] if part not in ("body", "query", "path", "header")] if errors else []
+        detail = {"errors": errors}
+        if field_path:
+            detail["field"] = ".".join(field_path)
+        message = "参数校验失败"
+        if field_path:
+            message = f"参数校验失败：{'.'.join(field_path)}"
+        return JSONResponse(
+            status_code=422,
+            content=fail(VALIDATION_FAILED, message, current_request_id(request), detail),
         )
 
     @app.exception_handler(Exception)

@@ -21,7 +21,7 @@ export default async function NewTaskPage() {
       <PageHeader title="新建任务" subtitle="自然语言 → 草案 → 编辑 → 逐项确认同步" />
       {error ? (
         <p className="card sm muted" data-testid="projects-warning" data-error-code={error.code}>
-          项目列表加载失败，仍可创建不归属项目的新草案。
+          项目列表加载失败。后端要求草案必须归属项目，暂时无法创建；请稍后重试。
         </p>
       ) : null}
       <div className="mt-4">

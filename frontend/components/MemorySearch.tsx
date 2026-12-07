@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { asApiError, isInsufficientError, missingOf, searchMemories } from '@/lib/api';
-import { fmtDateTime, fmtScore, toList, traceNotes } from '@/lib/format';
+import { fmtDateTime, fmtScore, toList } from '@/lib/format';
 import type { ApiError, MemorySearchResult } from '@/lib/types';
 import { DataInsufficient } from './DataInsufficient';
 import { DegradedBanner } from './DegradedBanner';
@@ -23,7 +23,7 @@ export function MemorySearch() {
     setError(null);
     setMissing(null);
     try {
-      const found = await searchMemories({ query: text, limit: 20 }, { client: true });
+      const found = await searchMemories({ query: text, top_k: 20 }, { client: true });
       setResult(found);
     } catch (err) {
       if (isInsufficientError(err) && missingOf(err).length > 0) {
@@ -80,10 +80,10 @@ export function MemorySearch() {
 
       {result ? (
         <div className="mt-3">
-          <DegradedBanner degraded={result.degraded} notes={traceNotes(result.trace)} />
+          <DegradedBanner degraded={result.degraded} notes={result.notes} />
           {result.insufficient_data ? (
             <div className="mt-2">
-              <DataInsufficient missing={toList(result.missing)} notes={traceNotes(result.trace)} />
+              <DataInsufficient missing={toList(result.missing)} notes={result.notes} />
             </div>
           ) : result.items.length === 0 ? (
             <p className="sm muted" data-testid="memory-empty">

@@ -1,6 +1,6 @@
 import { fmtPct, fmtScore } from '@/lib/format';
 
-type Row = { key?: string; label: string; score: number; weight?: number };
+type Row = { key?: string; label: string; score: number; weight?: number | null };
 
 /** 风险 / 优先级子项拆解，权重与分数分列展示。 */
 export function ScoreBreakdown({

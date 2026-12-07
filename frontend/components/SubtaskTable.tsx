@@ -3,18 +3,23 @@
 import { fmtDays, joinList } from '@/lib/format';
 import type { SubtaskDraft } from '@/lib/types';
 
-export type SubtaskPatch = Partial<Pick<SubtaskDraft, 'title' | 'assignee' | 'estimate_days'>>;
+export type SubtaskPatch = Partial<
+  Pick<SubtaskDraft, 'title' | 'assignee' | 'estimate_days' | 'owner_user_id'>
+>;
 
 /** 受控子任务表：勾选与编辑都上报给父组件，父组件负责 dirty 状态。 */
 export function SubtaskTable({
   items,
   selected,
+  owners = [],
   disabled = false,
   onToggle,
   onChange,
 }: {
   items: SubtaskDraft[];
   selected: string[];
+  /** 后端只接受 owner_user_id，这里用 owner_suggestions 渲染成下拉。 */
+  owners?: Array<{ user_id: string; display_name: string }>;
   disabled?: boolean;
   onToggle: (clientId: string, checked: boolean) => void;
   onChange: (clientId: string, patch: SubtaskPatch) => void;
@@ -59,13 +64,31 @@ export function SubtaskTable({
                 />
               </td>
               <td>
-                <input
-                  className="field"
-                  aria-label="子任务负责人"
-                  value={item.assignee ?? ''}
-                  disabled={disabled}
-                  onChange={(event) => onChange(item.client_id, { assignee: event.target.value })}
-                />
+                {owners.length > 0 ? (
+                  <select
+                    className="field"
+                    aria-label="子任务负责人"
+                    value={item.owner_user_id ?? ''}
+                    disabled={disabled}
+                    onChange={(event) => {
+                      const ownerId = event.target.value;
+                      const hit = owners.find((owner) => owner.user_id === ownerId);
+                      onChange(item.client_id, {
+                        owner_user_id: ownerId || null,
+                        assignee: hit ? hit.display_name || ownerId.slice(0, 8) : null,
+                      });
+                    }}
+                  >
+                    <option value="">未指定</option>
+                    {owners.map((owner) => (
+                      <option key={owner.user_id} value={owner.user_id}>
+                        {owner.display_name || owner.user_id.slice(0, 8)}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <span className="sm muted">{item.assignee ?? '—'}</span>
+                )}
               </td>
               <td className="num">{fmtDays(item.estimate_days)}</td>
               <td className="sm muted">{joinList(item.depends_on)}</td>

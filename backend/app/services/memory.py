@@ -19,8 +19,8 @@ from ..adapters.protocols import MemoryAdapter, MemoryHit
 from ..core.clock import Clock
 from ..core.config import Settings
 from ..core.errors import not_found, validation
-from ..models.memory import MemoryItem
-from ..repositories.memory import MemoryItemRepository
+from ..models.memory import MemoryItem, MemorySource
+from ..repositories.memory import MemoryItemRepository, MemorySourceRepository
 from ..schemas.common import SourceRef
 from ..schemas.memory import (
     MemoryDataQuality,
@@ -62,6 +62,23 @@ def _sources(meta: dict[str, Any]) -> list[SourceRef]:
     return out
 
 
+def _source_refs(rows: list[Any] | None, meta: dict[str, Any]) -> list[SourceRef]:
+    """优先用 `memory.memory_sources` 表（事实来源），无行时回退 metadata（历史数据兼容）。"""
+    out: list[SourceRef] = []
+    for row in rows or []:
+        try:
+            out.append(
+                SourceRef(
+                    type=row.source_type,
+                    id=str(row.source_id) if row.source_id else None,
+                    label=row.label,
+                )
+            )
+        except ValidationError:
+            continue
+    return out or _sources(meta)
+
+
 def review_status_for(memory_type: str, importance: float) -> str:
     """复核状态（docs/24 §24.4.5）：重要度高或决策类进人工复核，其余自动通过。
 
@@ -76,11 +93,13 @@ class MemoryService:
     def __init__(
         self,
         items: MemoryItemRepository,
+        sources: MemorySourceRepository,
         memory: MemoryAdapter,
         clock: Clock,
         settings: Settings,
     ) -> None:
         self.items = items
+        self.sources = sources
         self.memory = memory
         self.clock = clock
         self.settings = settings
@@ -143,7 +162,7 @@ class MemoryService:
         item = await self.items.get(memory_id)
         if item is None:
             raise not_found("记忆不存在")
-        return self._to_dto(item)
+        return self._to_dto(item, (await self.sources.by_item_ids([item.id])).get(item.id, []))
 
     async def list_items(self, query: MemoryListQuery) -> tuple[list[MemoryItemDTO], int]:
         rows, total = await self.items.list_items(
@@ -152,7 +171,8 @@ class MemoryService:
             page=query.page,
             page_size=query.page_size,
         )
-        return [self._to_dto(row) for row in rows], total
+        grouped = await self.sources.by_item_ids([row.id for row in rows])
+        return [self._to_dto(row, grouped.get(row.id, [])) for row in rows], total
 
     async def search(self, req: MemorySearchRequest) -> MemorySearchResponse:
         """语义/关键词检索；无命中时显式标记数据不足，绝不编造（docs/24 §24.4.6）。"""
@@ -166,7 +186,12 @@ class MemoryService:
             query=req.query,
             top_k=req.top_k,
         )
-        hits = [self._to_hit(hit) for hit in result.items]
+        # 命中条目同样挂真实来源（memory_sources），与列表页口径一致；无行时回退适配器信息。
+        grouped = await self.sources.by_item_ids([hit.memory_id for hit in result.items])
+        hits = [
+            self._to_hit(hit, grouped.get(hit.memory_id, []))
+            for hit in result.items
+        ]
         return MemorySearchResponse(
             items=hits,
             total=int(result.total or len(hits)),
@@ -209,7 +234,7 @@ class MemoryService:
         return self._to_dto(item)
 
     # ---- 映射 ----
-    def _to_dto(self, item: MemoryItem) -> MemoryItemDTO:
+    def _to_dto(self, item: MemoryItem, sources: list[MemorySource] | None = None) -> MemoryItemDTO:
         meta = dict(item.metadata_ or {})
         return MemoryItemDTO(
             id=item.id,
@@ -224,7 +249,7 @@ class MemoryService:
             status=item.status,
             review_status=item.review_status,
             supersedes_id=item.supersedes_id,
-            sources=_sources(meta),
+            sources=_source_refs(sources, meta),
             metadata=meta,
             valid_from=item.created_at,
             valid_to=item.invalidated_at,
@@ -235,13 +260,20 @@ class MemoryService:
         )
 
     @staticmethod
-    def _to_hit(hit: MemoryHit) -> MemoryHitDTO:
+    def _to_hit(hit: MemoryHit, sources: list[MemorySource] | None = None) -> MemoryHitDTO:
+        refs = _source_refs(sources, dict(hit.metadata or {}))
         return MemoryHitDTO(
             memory_id=hit.memory_id,
             content=hit.content,
             score=max(0.0, min(float(hit.score), 1.0)),
             importance=float(hit.importance),
             memory_type=hit.memory_type,
-            source=SourceRef(type="memory_item", id=str(hit.memory_id), label=hit.memory_type),
+            source=(
+                refs[0]
+                if refs
+                else SourceRef(type="memory_item", id=str(hit.memory_id), label=hit.memory_type)
+            ),
             metadata=dict(hit.metadata or {}),
+            confidence=float(hit.confidence),
+            created_at=hit.created_at,
         )

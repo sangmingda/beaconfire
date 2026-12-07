@@ -11,11 +11,12 @@ import { Section } from '@/components/Section';
 export const dynamic = 'force-dynamic';
 
 const STATUS_TEXT: Record<string, string> = {
-  drafted: '草案',
-  editing: '编辑中',
-  confirming: '确认中',
+  generated: '已生成',
+  edited: '已编辑',
+  confirmed: '已确认',
   synced: '已同步',
-  error: '异常',
+  sync_failed: '同步失败',
+  expired: '已过期',
 };
 
 export default async function TasksPage() {

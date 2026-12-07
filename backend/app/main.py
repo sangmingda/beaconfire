@@ -21,6 +21,13 @@ from .core.db import get_engine, get_sessionmaker
 logger = logging.getLogger("beaconfire")
 
 # 模块路由清单：模块未实现时跳过，不阻塞其他模块
+#
+# 追加说明（extra 模块）：Starlette 按**注册顺序**匹配路由，而 `api/extra.py` 里的
+# `GET /tasks/drafts` 会被既有的 `GET /tasks/{task_id}`（`task_id` 是 `str`）抢先命中，
+# 所以 extra 必须比 tasks 先注册。这里用一个独立的优先清单表达这件事，
+# `MODULE_ROUTERS` 本身的顺序保持原样不动。
+PRIORITY_ROUTERS = ("extra",)  # 追加式接口（前端契约补齐）
+
 MODULE_ROUTERS = (
     "core_api",
     "dashboard",
@@ -30,12 +37,14 @@ MODULE_ROUTERS = (
     "memory",
     "plane",
     "agent",
+    "extra",  # 追加式接口（前端契约补齐），只新增路由，不改动既有模块
 )
 
 
 def _collect_routers() -> APIRouter:
     router = APIRouter()
-    for name in MODULE_ROUTERS:
+    # 优先清单在前，其余模块相对顺序不变；`dict.fromkeys` 去重，避免同一模块被注册两次
+    for name in dict.fromkeys((*PRIORITY_ROUTERS, *MODULE_ROUTERS)):
         try:
             module = importlib.import_module(f".api.{name}", __package__)
         except ModuleNotFoundError:

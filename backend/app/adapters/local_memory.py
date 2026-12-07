@@ -130,6 +130,8 @@ class LocalMemoryStore:
                     importance=float(item.importance),
                     memory_type=item.memory_type,
                     metadata=dict(item.metadata_ or {}),
+                    confidence=float(item.confidence or 0.5),
+                    created_at=item.created_at,
                 )
             )
         hits.sort(key=lambda h: (-h.score, -h.importance))
@@ -149,6 +151,8 @@ class LocalMemoryStore:
             importance=float(item.importance),
             memory_type=item.memory_type,
             metadata=dict(item.metadata_ or {}),
+            confidence=float(item.confidence or 0.5),
+            created_at=item.created_at,
         )
 
     async def invalidate(self, *, workspace_id: uuid.UUID, memory_id: uuid.UUID, reason: str) -> None:

@@ -26,7 +26,11 @@ export function QueryBox() {
     try {
       const answer = await postDashboardQuery({ query: text }, { client: true });
       if (answer.insufficient_data) {
-        setState({ kind: 'insufficient', missing: toList(answer.missing), notes: traceNotes(answer.trace) });
+        setState({
+          kind: 'insufficient',
+          missing: toList(answer.missing),
+          notes: answer.notes.length > 0 ? answer.notes : traceNotes(answer.trace),
+        });
         return;
       }
       setState({ kind: 'answered', answer });
@@ -98,6 +102,21 @@ export function QueryBox() {
           <p className="mt-1 whitespace-pre-wrap" data-testid="query-answer">
             {state.answer.answer}
           </p>
+          {state.answer.unsupported ? (
+            <p className="sm muted mt-1" role="status" data-testid="query-unsupported">
+              该问题暂不在可回答范围内，请换一种问法或查阅概览指标。
+            </p>
+          ) : null}
+          {state.answer.basis.length > 0 ? (
+            <ul className="sm muted mt-2 list-disc pl-5">
+              {state.answer.basis.map((basis, index) => (
+                <li key={`${basis.metric}-${index}`}>
+                  {basis.label}
+                  {basis.formula ? ` · ${basis.formula}` : ''}
+                </li>
+              ))}
+            </ul>
+          ) : null}
           {sources.length > 0 ? (
             <details className="mt-2">
               <summary className="sm muted cursor-pointer">查看依据</summary>

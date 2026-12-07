@@ -13,7 +13,7 @@ from fastapi import APIRouter, Query, Request, Response
 
 from ..core.deps import ClockDep, MemoryDep, SessionDep, SettingsDep, WorkspaceDep, request_id
 from ..core.envelope import ok
-from ..repositories.memory import MemoryItemRepository
+from ..repositories.memory import MemoryItemRepository, MemorySourceRepository
 from ..schemas.common import page_params, paginate
 from ..schemas.memory import (
     MemoryItemDTO,
@@ -36,7 +36,13 @@ def build_service(
     settings: SettingsDep,
 ) -> MemoryService:
     """按请求装配服务（仓储是唯一接触 Session 的层）。"""
-    return MemoryService(MemoryItemRepository(session, workspace.id), memory, clock, settings)
+    return MemoryService(
+        MemoryItemRepository(session, workspace.id),
+        MemorySourceRepository(session, workspace.id),
+        memory,
+        clock,
+        settings,
+    )
 
 
 def _dump(dto: MemoryItemDTO) -> dict[str, Any]:

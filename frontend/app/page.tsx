@@ -3,6 +3,7 @@ import { asApiError, getDashboardRisks, getMilestones, getOverview, getProjects,
 import { fmtCount, fmtDate, fmtDateTime, fmtPct, fmtScore, toList } from '@/lib/format';
 import type { Alert, DashboardOverview, Milestone, Project, RiskItem } from '@/lib/types';
 import { AlertAckButton } from '@/components/AlertAckButton';
+import { DataInsufficient } from '@/components/DataInsufficient';
 import { DegradedBanner } from '@/components/DegradedBanner';
 import { EnvelopeGuard } from '@/components/EnvelopeGuard';
 import { KpiCard } from '@/components/KpiCard';
@@ -11,6 +12,7 @@ import { ProgressBar } from '@/components/ProgressBar';
 import { QueryBox } from '@/components/QueryBox';
 import { RiskBadge } from '@/components/RiskBadge';
 import { Section } from '@/components/Section';
+import { SectionError } from '@/components/SectionError';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,12 +31,18 @@ export default async function DashboardPage() {
 
   const overview: DashboardOverview | null = overviewR.status === 'fulfilled' ? overviewR.value : null;
   const projects: Project[] = projectsR.status === 'fulfilled' ? projectsR.value.items : [];
-  const risks: RiskItem[] = risksR.status === 'fulfilled' ? risksR.value : [];
-  const milestones: Milestone[] = milestonesR.status === 'fulfilled' ? milestonesR.value : [];
+  const risksBoard = risksR.status === 'fulfilled' ? risksR.value : null;
+  const milestonesList = milestonesR.status === 'fulfilled' ? milestonesR.value : null;
+  const risks: RiskItem[] = risksBoard?.items ?? [];
+  const milestones: Milestone[] = milestonesList?.items ?? [];
   const alerts: Alert[] = alertsR.status === 'fulfilled' ? alertsR.value.items : [];
   const insufficient = overview?.insufficient_data === true;
   const missing = toList(overview?.missing);
   const overviewError = overviewR.status === 'rejected' ? fail(overviewR.reason) : null;
+  const projectsError = projectsR.status === 'rejected' ? fail(projectsR.reason) : null;
+  const risksError = risksR.status === 'rejected' ? fail(risksR.reason) : null;
+  const milestonesError = milestonesR.status === 'rejected' ? fail(milestonesR.reason) : null;
+  const alertsError = alertsR.status === 'rejected' ? fail(alertsR.reason) : null;
 
   return (
     <>
@@ -43,7 +51,7 @@ export default async function DashboardPage() {
         subtitle="KPI、项目进度与风险速览；数据不足的指标不做估算。"
         actions={<Link className="btn" href="/tasks/new" data-testid="go-new-task">新建任务</Link>}
       />
-      <DegradedBanner degraded={overview?.degraded === true} notes={overview?.trace?.data_quality?.notes} />
+      <DegradedBanner degraded={overview?.degraded === true} notes={overview?.notes ?? []} />
 
       <EnvelopeGuard error={overviewError} title="概览数据加载失败">
         <div className="grid-kpi" data-testid="kpi-grid">
@@ -63,7 +71,9 @@ export default async function DashboardPage() {
 
       <div className="grid-2 mt-4">
         <Section title="项目进度" subtitle="按更新时间排序" testId="projects-section">
-          {projects.length === 0 ? (
+          {projectsError ? (
+            <SectionError error={projectsError} />
+          ) : projects.length === 0 ? (
             <p className="sm muted" data-testid="empty-state">暂无项目数据。</p>
           ) : (
             <ul className="flex flex-col gap-3">
@@ -72,10 +82,14 @@ export default async function DashboardPage() {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-medium">{project.name}</span>
                     <span className="sm muted">
-                      计划完成 <span className="num">{fmtDate(project.planned_finish)}</span>
+                      计划完成 <span className="num">{fmtDate(project.due_date)}</span>
                     </span>
                   </div>
-                  <ProgressBar value={project.progress} label={`${project.status} · ${project.task_done}/${project.task_total}`} testId="project-progress" />
+                  <ProgressBar
+                    value={project.progress}
+                    label={`${project.status} · ${project.task_count - project.open_task_count}/${project.task_count}`}
+                    testId="project-progress"
+                  />
                 </li>
               ))}
             </ul>
@@ -83,7 +97,15 @@ export default async function DashboardPage() {
         </Section>
 
         <Section title="高风险项目" subtitle="得分越高风险越大" actions={<Link className="btn" href="/risks">全部风险</Link>} testId="risks-section">
-          {risks.length === 0 ? (
+          {risksError ? (
+            <SectionError error={risksError} />
+          ) : risksBoard?.insufficient && risks.length === 0 ? (
+            <DataInsufficient
+              missing={risksBoard.missing}
+              notes={risksBoard.notes}
+              title="风险数据不足"
+            />
+          ) : risks.length === 0 ? (
             <p className="sm muted" data-testid="empty-state">暂无高风险项目。</p>
           ) : (
             <ul className="flex flex-col gap-3">
@@ -97,6 +119,11 @@ export default async function DashboardPage() {
                     </span>
                   </div>
                   <p className="sm muted mt-1">{risk.narrative}</p>
+                  {risk.missing.length > 0 ? (
+                    <p className="sm" data-testid="risk-missing">
+                      数据不足：缺少 {toList(risk.missing).join('、')}（已按可用维度归一化）
+                    </p>
+                  ) : null}
                 </li>
               ))}
             </ul>
@@ -104,7 +131,9 @@ export default async function DashboardPage() {
         </Section>
 
         <Section title="最近告警" subtitle="待确认的告警" testId="alerts-section">
-          {alerts.length === 0 ? (
+          {alertsError ? (
+            <SectionError error={alertsError} />
+          ) : alerts.length === 0 ? (
             <p className="sm muted" data-testid="empty-state">暂无待确认告警。</p>
           ) : (
             <ul className="flex flex-col gap-3">
@@ -124,7 +153,15 @@ export default async function DashboardPage() {
         </Section>
 
         <Section title="近期里程碑" subtitle="按计划完成时间" testId="milestones-section">
-          {milestones.length === 0 ? (
+          {milestonesError ? (
+            <SectionError error={milestonesError} />
+          ) : milestonesList?.insufficient ? (
+            <DataInsufficient
+              missing={milestonesList.missing}
+              notes={milestonesList.notes}
+              title="里程碑数据不足"
+            />
+          ) : milestones.length === 0 ? (
             <p className="sm muted" data-testid="empty-state">暂无里程碑数据。</p>
           ) : (
             <ul className="flex flex-col gap-2">
@@ -145,8 +182,8 @@ export default async function DashboardPage() {
         <QueryBox />
       </div>
       <p className="sm muted mt-3">
-        数据计算时间 <span className="num">{fmtDateTime(overview?.trace?.computed_at)}</span>
-        {overview?.trace?.algorithm_version ? ` · 算法 ${overview.trace.algorithm_version}` : ''}
+        数据计算时间 <span className="num">{fmtDateTime(overview?.computed_at ?? null)}</span>
+        {overview?.algorithm_version ? ` · 算法 ${overview.algorithm_version}` : ''}
       </p>
     </>
   );

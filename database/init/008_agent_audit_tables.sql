@@ -78,6 +78,10 @@ CREATE TABLE IF NOT EXISTS agent.task_drafts (
     confirm_key         VARCHAR(200),
     confirm_request_hash VARCHAR(64),
     confirm_response    JSONB,
+    -- DTO 回显所需但不属于 §21.2.3 列清单的两列（docs/21 §21.9 偏差登记）：
+    -- trace.data_quality.notes 收口各种降级说明，context_refs 保留生成时的上下文引用。
+    context_refs      JSONB NOT NULL DEFAULT '[]'::jsonb,
+    trace             JSONB,
     created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT fk_task_drafts_workspace FOREIGN KEY (workspace_id) REFERENCES core.workspaces (id) ON DELETE CASCADE,

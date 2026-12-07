@@ -56,10 +56,63 @@ function traceObject(trace: unknown): Record<string, unknown> {
   return typeof trace === 'object' && trace !== null ? (trace as Record<string, unknown>) : {};
 }
 
+/** 后端风险等级 critical/high/medium/low（含首字母大写）与旧配色名 red/orange/yellow/green。 */
+const LEVEL_TEXT: Record<string, string> = {
+  critical: '极高',
+  red: '极高',
+  high: '高',
+  orange: '高',
+  medium: '中',
+  yellow: '中',
+  low: '低',
+  green: '低',
+};
+
+/** 后端等级 → 配色键；未知等级返回空串，交给调用方兜底。 */
+export function levelKey(level: unknown): 'red' | 'orange' | 'yellow' | 'green' | '' {
+  const key = typeof level === 'string' ? level.trim().toLowerCase() : '';
+  if (key === 'critical' || key === 'red') return 'red';
+  if (key === 'high' || key === 'orange') return 'orange';
+  if (key === 'medium' || key === 'yellow') return 'yellow';
+  if (key === 'low' || key === 'green') return 'green';
+  return '';
+}
+
+export function levelText(level: unknown): string {
+  const key = levelKey(level);
+  return key ? LEVEL_TEXT[key] : DASH;
+}
+
+/** 数据质量对象（Trace.data_quality 或顶层 data_quality）容错读取。 */
+export function qualityObject(quality: unknown): Record<string, unknown> {
+  return typeof quality === 'object' && quality !== null ? (quality as Record<string, unknown>) : {};
+}
+
+/** 降级：level 为 low / unknown。缺 level 时不算降级。 */
+export function isDegraded(quality: unknown): boolean {
+  const level = qualityObject(quality).level;
+  if (typeof level !== 'string') return false;
+  const key = level.trim().toLowerCase();
+  return key === 'low' || key === 'unknown' || key === 'degraded';
+}
+
+/** 数据不足：insufficient 为真，或 missing 非空。 */
+export function isInsufficientQuality(quality: unknown): boolean {
+  const q = qualityObject(quality);
+  if (q.insufficient === true) return true;
+  return toList(q.missing).length > 0;
+}
+
+export function qualityMissing(quality: unknown): string[] {
+  return toList(qualityObject(quality).missing);
+}
+
+export function qualityNotes(quality: unknown): string[] {
+  return toList(qualityObject(quality).notes);
+}
+
 export function traceNotes(trace: unknown): string[] {
-  const quality = traceObject(trace).data_quality;
-  const q = typeof quality === 'object' && quality !== null ? (quality as Record<string, unknown>) : {};
-  return toList(q.notes);
+  return qualityNotes(traceObject(trace).data_quality);
 }
 
 export function traceSources(trace: unknown): { type: string; id: string; label: string }[] {

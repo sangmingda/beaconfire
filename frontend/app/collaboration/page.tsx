@@ -34,7 +34,7 @@ export default async function CollaborationPage() {
                       {meeting.title}
                     </Link>
                     <span className="sm muted block">
-                      开始于 <span className="num">{fmtDateTime(meeting.started_at)}</span> · 参与{' '}
+                      会议时间 <span className="num">{fmtDateTime(meeting.held_at)}</span> · 参与{' '}
                       {meeting.participants.length > 0 ? meeting.participants.join('、') : '—'}
                     </span>
                   </span>

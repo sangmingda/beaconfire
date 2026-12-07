@@ -31,8 +31,8 @@
 
 ## 4. 当前基线
 
-- 文档版本 **V1.5**，`docs/` 下共 27 篇设计文档，索引见 [docs/README.md](docs/README.md)。01—17 是产品与架构设计，18—27 是可落地的详细设计与测试设计（总纲为 [docs/18](docs/18-detailed-design.md)，验收口径为 [docs/27](docs/27-alpha-testing.md)）。
-- 当前阶段：阶段 1「数据库工程」，下一步是按 [docs/19](docs/19-core-data.md) 完善 PostgreSQL DDL（约束、关系、索引），再生成 SQLAlchemy 2 模型与 Alembic 迁移，详见 [docs/17-status.md](docs/17-status.md)。
+- 文档版本 **V1.6**，`docs/` 下共 28 篇设计文档，索引见 [docs/README.md](docs/README.md)。01—17 是产品与架构设计，18—28 是可落地的详细设计、测试设计与交付验收（总纲为 [docs/18](docs/18-detailed-design.md)，验收口径为 [docs/27](docs/27-alpha-testing.md)，交付实况与偏差登记见 [docs/28](docs/28-acceptance-report.md)）。
+- 当前阶段：**Alpha 已收口**，四条演示流程（任务草案、风险看板、协作会议、记忆检索）可点击跑通，证据与 29 项偏差见 [docs/28](docs/28-acceptance-report.md)。后续按该文档 §28.9 交接事项推进：回填文档债 → 补两条 P1 功能缺口（AT-X-006、AT-M06M07-001）→ 补覆盖率与性能门槛 → 生产加固（Webhook 验签、Alembic 迁移、鉴权限流、真实 Plane/Mem0 联调）。
 - 技术栈：Next.js / React / TypeScript / Tailwind（前端），FastAPI / Pydantic v2 / SQLAlchemy 2 / Alembic（后端），LangGraph / Mem0 / Cognee / LiteLLM（AI，全部远端调用），PostgreSQL / Redis / Qdrant / MinIO（数据），Docker Compose（Linux 本地部署，纯 CPU，无 GPU）。
 
 ## 5. 功能预览原型的运行与检查

@@ -94,6 +94,8 @@ class MemoryHitDTO(ApiModel):
     memory_type: str
     source: SourceRef | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
+    confidence: float = Field(default=0.5, ge=0.0, le=1.0)
+    created_at: datetime | None = None
 
 
 class MemoryDataQuality(DataQuality):

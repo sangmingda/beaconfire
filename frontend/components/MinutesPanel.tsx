@@ -3,32 +3,36 @@
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { asApiError, confirmMeeting, generateMinutes } from '@/lib/api';
-import { fmtDateTime, toList, traceNotes } from '@/lib/format';
-import type { ApiError, ConfirmResult, MeetingMinutes } from '@/lib/types';
+import { fmtDateTime, toList } from '@/lib/format';
+import type { ApiError, MeetingConfirmResult, MinutesView } from '@/lib/types';
 import { DataInsufficient } from './DataInsufficient';
 import { ErrorState } from './ErrorState';
 import { MinutesChecklist } from './MinutesChecklist';
 
-/** 纪要生成 + 逐项确认：勾选 Action Items / 决策后一次性确认同步。 */
+/**
+ * 纪要生成 + 确认同步。
+ * 后端 POST /meetings/{id}/confirm-sync 会把本次会议的待办与决策整批同步，
+ * 因此列表勾选只作为人工复核标记，用来控制「已复核多少项」，不改变提交内容。
+ */
 export function MinutesPanel({
   meetingId,
   initial,
 }: {
   meetingId: string;
-  initial: MeetingMinutes | null;
+  initial: MinutesView | null;
 }) {
   const router = useRouter();
-  const [minutes, setMinutes] = useState<MeetingMinutes | null>(initial);
-  const [items, setItems] = useState<string[]>(initial ? initial.action_items.map((a) => a.client_id) : []);
+  const [minutes, setMinutes] = useState<MinutesView | null>(initial);
+  const [items, setItems] = useState<string[]>(initial ? initial.action_items.map((a) => a.id) : []);
   const [decisions, setDecisions] = useState<string[]>(initial ? initial.decisions.map((d) => d.id) : []);
   const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<ConfirmResult | null>(null);
+  const [result, setResult] = useState<MeetingConfirmResult | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
 
   useEffect(() => {
     setMinutes(initial);
     if (initial) {
-      setItems(initial.action_items.map((a) => a.client_id));
+      setItems(initial.action_items.map((a) => a.id));
       setDecisions(initial.decisions.map((d) => d.id));
     }
   }, [initial]);
@@ -37,9 +41,9 @@ export function MinutesPanel({
     setBusy(true);
     setError(null);
     try {
-      const generated = await generateMinutes(meetingId, {}, { client: true });
+      const generated = await generateMinutes(meetingId, { client: true });
       setMinutes(generated);
-      setItems(generated.action_items.map((a) => a.client_id));
+      setItems(generated.action_items.map((a) => a.id));
       setDecisions(generated.decisions.map((d) => d.id));
       router.refresh();
     } catch (err) {
@@ -53,7 +57,7 @@ export function MinutesPanel({
     setBusy(true);
     setError(null);
     try {
-      const res = await confirmMeeting(meetingId, { item_ids: items, decision_ids: decisions }, { client: true });
+      const res = await confirmMeeting(meetingId, { client: true });
       setResult(res);
       router.refresh();
     } catch (err) {
@@ -63,7 +67,8 @@ export function MinutesPanel({
     }
   };
 
-  const notes = minutes ? traceNotes(minutes.trace) : [];
+  const notes = minutes ? minutes.notes : [];
+  const totalItems = minutes ? minutes.action_items.length + minutes.decisions.length : 0;
 
   return (
     <div className="card" data-testid="minutes-panel">
@@ -127,26 +132,31 @@ export function MinutesPanel({
               type="button"
               className="btn btn--primary"
               data-testid="minutes-confirm"
-              disabled={busy || (items.length === 0 && decisions.length === 0)}
+              disabled={busy || totalItems === 0}
               onClick={() => void confirm()}
             >
-              {busy ? '提交中…' : '逐项确认'}
+              {busy ? '提交中…' : '确认同步'}
             </button>
             <span className="sm muted">
-              已选待办 <span className="num">{items.length}</span> / 决策 <span className="num">{decisions.length}</span>
+              已复核待办 <span className="num">{items.length}</span> / 决策{' '}
+              <span className="num">{decisions.length}</span>
             </span>
           </div>
           <p className="sm muted mt-2">
-            生成时间 <span className="num">{fmtDateTime(minutes.trace?.computed_at)}</span>
+            确认后会把本次会议的待办与决策整批同步到任务库与决策库。
+          </p>
+          <p className="sm muted mt-2">
+            生成时间 <span className="num">{fmtDateTime(minutes.computed_at ?? null)}</span>
+            {minutes.degraded ? ' · 规则结果' : ''}
           </p>
         </>
       )}
 
       {result ? (
         <p className="sm mt-3" data-testid="minutes-result" role="status" aria-live="polite">
-          已确认：通过 <span className="num">{result.accepted ?? 0}</span> · 驳回{' '}
-          <span className="num">{result.rejected ?? 0}</span>
-          {result.failures && result.failures.length > 0 ? ` · 失败 ${result.failures.length}` : ''}
+          已同步：待办 <span className="num">{result.action_item_count}</span> · 决策{' '}
+          <span className="num">{result.decision_count}</span>
+          {result.idempotent ? ' · 重复提交未重复写入' : ''}
         </p>
       ) : null}
 

@@ -1,8 +1,9 @@
 import Link from 'next/link';
-import { asApiError, listAlerts, listRisks } from '@/lib/api';
+import { asApiError, getDashboardRisks, listAlerts } from '@/lib/api';
 import { fmtDateTime, fmtScore, toList } from '@/lib/format';
 import type { Alert, ApiError, RiskItem } from '@/lib/types';
 import { AlertAckButton } from '@/components/AlertAckButton';
+import { DataInsufficient } from '@/components/DataInsufficient';
 import { DegradedBanner } from '@/components/DegradedBanner';
 import { EnvelopeGuard } from '@/components/EnvelopeGuard';
 import { ErrorState } from '@/components/ErrorState';
@@ -14,20 +15,37 @@ import { Section } from '@/components/Section';
 export const dynamic = 'force-dynamic';
 
 const FILTERS = [
-  { key: 'red', label: '仅极高风险', testId: 'risk-filter-critical' },
+  { key: 'Critical', label: '仅极高风险', testId: 'risk-filter-critical' },
   { key: '', label: '全部风险', testId: 'risk-filter-all' },
 ] as const;
+
+const LEVEL_LABELS: Record<string, string> = {
+  Critical: '极高',
+  High: '高',
+  Medium: '中',
+  Low: '低',
+};
+
+const levelLabel = (level: string): string => LEVEL_LABELS[level] ?? level;
 
 export default async function RisksPage({ searchParams }: { searchParams: { level?: string } }) {
   const level = (searchParams.level ?? '').trim();
   let risks: RiskItem[] = [];
+  let degraded = false;
+  let insufficient = false;
+  let missing: string[] = [];
+  let notes: string[] = [];
   let alerts: Alert[] = [];
   let error: ApiError | null = null;
   let alertError: ApiError | null = null;
 
   try {
-    const page = await listRisks(level ? { level, page_size: 20 } : { page_size: 20 });
-    risks = page.items;
+    const board = await getDashboardRisks({ level: level || undefined, limit: 20 });
+    risks = board.items;
+    degraded = board.degraded;
+    insufficient = board.insufficient;
+    missing = board.missing;
+    notes = board.notes;
   } catch (err) {
     error = asApiError(err);
   }
@@ -41,11 +59,11 @@ export default async function RisksPage({ searchParams }: { searchParams: { leve
   return (
     <>
       <PageHeader title="风险" subtitle="按综合得分排序；得分越高越需要处理。" />
-      <DegradedBanner degraded={risks.some((risk) => risk.trace?.data_quality?.level === 'degraded')} />
+      <DegradedBanner degraded={degraded} notes={notes} />
 
       <div className="flex flex-wrap gap-2" data-testid="risk-filters">
         {FILTERS.map((filter) => {
-          const active = filter.key === level;
+          const active = filter.key.toLowerCase() === level.toLowerCase();
           return (
             <Link
               key={filter.testId}
@@ -63,8 +81,10 @@ export default async function RisksPage({ searchParams }: { searchParams: { leve
 
       <div className="mt-4">
         <EnvelopeGuard error={error} title="风险数据加载失败">
-          <Section title="风险排名" subtitle={level ? `当前筛选：${level}` : '全部等级'} testId="risk-ranking">
-            {risks.length === 0 ? (
+          <Section title="风险排名" subtitle={level ? `当前筛选：${levelLabel(level)}` : '全部等级'} testId="risk-ranking">
+            {risks.length === 0 && insufficient ? (
+              <DataInsufficient missing={missing} notes={notes} title="风险数据不足" />
+            ) : risks.length === 0 ? (
               <p className="sm muted" data-testid="empty-state">当前筛选下没有风险项。</p>
             ) : (
               <ol className="flex flex-col gap-4">
@@ -77,15 +97,18 @@ export default async function RisksPage({ searchParams }: { searchParams: { leve
                       </span>
                       <span className="flex items-center gap-2">
                         <RiskBadge level={risk.level} score={risk.score} insufficient={risk.insufficient_data} />
-                        <span className="num" data-testid="risk-score">{fmtScore(risk.score)}</span>
+                        <span className="num" data-testid="risk-score">
+                          {fmtScore(risk.score)}
+                        </span>
                       </span>
                     </div>
-                    <p className="sm muted mt-1">{risk.narrative}</p>
-                    {risk.insufficient_data ? (
+                    {risk.narrative ? <p className="sm muted mt-1">{risk.narrative}</p> : null}
+                    {risk.missing.length > 0 ? (
                       <p className="sm" data-testid="risk-missing">
-                        数据不足：缺少 {toList(risk.missing).join('、')}
+                        数据不足：缺少 {toList(risk.missing).join('、')}（已按可用维度归一化）
                       </p>
-                    ) : risk.sub_scores?.length ? (
+                    ) : null}
+                    {risk.sub_scores?.length ? (
                       <details className="mt-2">
                         <summary className="sm muted cursor-pointer">查看评分构成</summary>
                         <ScoreBreakdown rows={risk.sub_scores} total={risk.score} testId="risk-score-breakdown" />

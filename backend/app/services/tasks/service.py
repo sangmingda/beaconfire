@@ -337,6 +337,23 @@ class TaskDraftService:
         await self._expire_if_needed(row)
         return self._to_dto(row)
 
+    async def list_drafts(
+        self,
+        *,
+        workspace_id: uuid.UUID,
+        status: str | None = None,
+        page: int = 1,
+        page_size: int = 20,
+    ) -> tuple[list[TaskDraft], int]:
+        """草案分页列表（追加式补充：docs/26 §「草案列表」页要求的读接口）。
+
+        只读：刻意**不**调用 `_expire_if_needed`，避免列表接口顺手改状态
+        （过期语义仍由 `get_draft`/`update_draft` 在读写单条时给出 40001）。
+        是否过期看 DTO 的 `expires_at`，不在列表里改写 `status`。
+        """
+        rows, total = await self.drafts.page_drafts(status=status, page=page, page_size=page_size)
+        return [self._to_dto(row) for row in rows], total
+
     # ---- 3. 编辑草案 ----
 
     async def update_draft(

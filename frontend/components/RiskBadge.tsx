@@ -1,5 +1,3 @@
-import { fmtScore } from '@/lib/format';
-
 type Level = 'red' | 'orange' | 'yellow' | 'green' | string;
 
 const LEVEL_TEXT: Record<string, string> = {
@@ -16,9 +14,30 @@ const LEVEL_CLASS: Record<string, string> = {
   green: 'tag tag--green',
 };
 
+/**
+ * 后端风险接口（/risks、/dashboard/risks）返回的是 Critical/High/Medium/Low，
+ * 历史数据与前端样式用的是 red/orange/yellow/green，这里统一归一化。
+ */
+const LEVEL_ALIAS: Record<string, string> = {
+  critical: 'red',
+  high: 'orange',
+  medium: 'yellow',
+  low: 'green',
+  red: 'red',
+  orange: 'orange',
+  yellow: 'yellow',
+  green: 'green',
+};
+
+function normalizeLevel(level: Level | undefined): string | null {
+  if (typeof level !== 'string') return null;
+  return LEVEL_ALIAS[level.trim().toLowerCase()] ?? null;
+}
+
 /** 优先使用后端给的 level；缺省时按分数阈值兜底。 */
 export function levelOf(level: Level | undefined, score?: number | null): string {
-  if (level && LEVEL_TEXT[level]) return level;
+  const normalized = normalizeLevel(level);
+  if (normalized) return normalized;
   if (typeof score === 'number' && Number.isFinite(score)) {
     if (score >= 80) return 'red';
     if (score >= 60) return 'orange';
@@ -55,9 +74,6 @@ export function RiskBadge({
       title={`风险等级：${LEVEL_TEXT[key] ?? '低'}`}
     >
       {LEVEL_TEXT[key] ?? '低'}
-      {typeof score === 'number' && Number.isFinite(score) ? (
-        <span className="num"> {fmtScore(score)}</span>
-      ) : null}
     </span>
   );
 }

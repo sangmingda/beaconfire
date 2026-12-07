@@ -146,5 +146,29 @@ class TaskDraftRepository(BaseRepository[TaskDraftRow]):
         )
         return await self.list_all(stmt)
 
+    # ---- 追加：草案分页列表（补齐 docs/26 §前端契约需要的列表读接口） ----
 
-__all__ = ["AgentRunRepository", "TaskDraftRepository", "TaskDraftRow"]
+    async def page_drafts(
+        self,
+        *,
+        status: str | None = None,
+        page: int = 1,
+        page_size: int = 20,
+    ) -> tuple[list[TaskDraftRow], int]:
+        """草案分页：按 `updated_at` 倒序（最近编辑在前），`status` 为空即不过滤。
+
+        排序口径与 `list_by_project`（`created_at` 倒序）不同，因为列表页要求
+        「最近改过的草案在最前」；同毫秒时用 `id` 兜底，保证分页稳定。
+        """
+        stmt = self._scoped().order_by(TaskDraftRow.updated_at.desc(), TaskDraftRow.id)
+        if status:
+            stmt = stmt.where(TaskDraftRow.status == status)
+        return await self.page(stmt, page=page, page_size=page_size)
+
+
+__all__ = [
+    "AgentRunRepository",
+    "AgentToolCallRepository",
+    "TaskDraftRepository",
+    "TaskDraftRow",
+]

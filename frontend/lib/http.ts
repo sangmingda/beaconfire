@@ -22,6 +22,14 @@ function uid(): string {
   return `rid-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+/**
+ * 生成幂等键。请求头 Idempotency-Key 与请求体里的 idempotency_key 必须同值，
+ * 所以调用方要用同一个返回值填两处（后端两者都校验）。
+ */
+export function newIdempotencyKey(): string {
+  return uid();
+}
+
 function buildUrl(path: string, params?: Record<string, QueryValue>, client = false): string {
   const qs = new URLSearchParams();
   for (const [key, value] of Object.entries(params ?? {})) {
@@ -151,10 +159,10 @@ export function apiPatch<T>(path: string, body: unknown, call?: ApiCallOptions):
   return request<T>('PATCH', path, { body, call, read: false });
 }
 
-/** 422 / 10007 且带 detail.missing：属于「数据不足」，不是普通报错。 */
+/** 422 / 10007 / 10008：属于「数据不足」或「依赖服务降级」，不是普通报错。 */
 export function isInsufficientError(error: unknown): boolean {
   if (!(error instanceof ApiError)) return false;
-  if (error.code === 10007 || error.code === 422) return true;
+  if (error.code === 10007 || error.code === 10008 || error.code === 422) return true;
   return error.http_status === 422 && Array.isArray(error.detail?.['missing']);
 }
 

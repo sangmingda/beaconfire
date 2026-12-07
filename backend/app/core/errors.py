@@ -245,11 +245,13 @@ def minutes_missing(meeting_id: Any = None) -> AppError:
 
 
 def minutes_revision_stale(revision: int, updated_at: Any) -> AppError:
+    # `detail` 必须是可 JSON 序列化的纯量：传进来的可能是 `datetime`，统一按 ISO-8601 输出。
+    stamp = updated_at.isoformat() if hasattr(updated_at, "isoformat") else updated_at
     return AppError(
         MINUTES_REVISION_STALE,
         "纪要已更新，请重新拉取后再提交",
         http_status=409,
-        detail={"revision": revision, "updated_at": updated_at},
+        detail={"revision": revision, "updated_at": stamp},
     )
 
 
